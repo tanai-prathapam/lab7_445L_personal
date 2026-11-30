@@ -22,6 +22,7 @@
 #include "../inc/Timer.h"
 #include "Dump.h"
 #include "Motor.h"
+#include "SlaveSdFiles.h"
 
 volatile uint32_t JitterReady = 0;
 
@@ -144,9 +145,10 @@ int main(void) {
   LaunchPad_Init();
   Clock_Init_HFXT_40_80MHz(0);  // 0.005% accurate running off external crystal oscillator
   ST7735_InitR(INITR_GREENTAB);
+  ST7735_SetRotation(2);        // Rotate 180° from orientation 0
   Keypad_Init();
 
-  TimerG0_IntArm(1000, 79, 2);
+  TimerG0_IntArm(1000, 40, 2);
   __enable_irq();
 
   ST7735_FillScreen(ST7735_BLACK);
@@ -230,16 +232,34 @@ int main(void){
   LaunchPad_Init();
   Clock_Init_HFXT_40_80MHz(0);  // 0.005% accurate running off external crystal oscillator
   // TIMG0->COUNTERREGS.CTRCTL &= ~0x01; // disarm G0 if not using SDC
-  ST7735_InitR(INITR_REDTAB); //INITR_REDTAB for AdaFruit, INITR_BLACKTAB for SPI HiLetgo ST7735R
+  ST7735_InitR(INITR_BLACKTAB); //INITR_REDTAB for AdaFruit, INITR_BLACKTAB for SPI HiLetgo ST7735R
+
+  const char message[] = "Hello from the slave\r\n";
+  char buffer[64];
+  UINT bytesWritten = 0;
+  UINT bytesRead = 0;
+
+  FRESULT result = SlaveSd_Mount();
+
+  if (result == FR_OK) {
+    result = SD_Write("DEMO.TXT", message, sizeof(message) - 1, &bytesWritten);
+  }
+
+  if (result == FR_OK) {
+    result = SD_Read("DEMO.TXT", buffer, sizeof(buffer) - 1, &bytesRead);
+  }
+
+  if (result == FR_OK) {
+      buffer[bytesRead] = '\0';  // Terminate the text to view SD card reading in CCS
+  }
+
   ST7735_FillScreen(ST7735_BLACK);
   ST7735_SetRotation(2);
-  ST7735_DrawBitmap(0, 128, jacketart, 128, 128);
-  ST7735_SetCursor(0, 12);
   // Switch_Init();
   // Debug_Init();
   // JitterReady = 0;
   
-  ST7735_OutString("ECE445L Lab 7 main\n");
+  ST7735_OutString(buffer);
   
 }
 #endif

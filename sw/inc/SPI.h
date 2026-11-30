@@ -42,11 +42,11 @@
 
 #include "Lab7.h"
 
-#if DEBUG_MODE == 0 || DEBUG_MODE == 4 || DEBUG_MODE == 5
 #define ECE445L_Lab6 1
+
+#if DEBUG_MODE == 0 || DEBUG_MODE == 4 || DEBUG_MODE == 5
 #define SPI1_HAS_SD_CARD 0
 #else
-#define ECE445L_Lab6 0
 #define SPI1_HAS_SD_CARD 1
 #endif
 
