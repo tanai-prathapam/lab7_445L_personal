@@ -14,7 +14,7 @@
 void Keypad_Init(void);
 
 uint16_t MatrixKeypad_Bitmap(void);
-char MatricKeypad_Scan(int32_t *keysDownPt);
+char MatrixKeypad_Scan(int32_t *keysDownPt);
 
 int MatrixKeypad_Get(char *datapt);
 char MatrixKeypad_Peek();

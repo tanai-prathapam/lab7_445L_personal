@@ -21,6 +21,7 @@
 #include "BarcodeReader.h"
 #include "../inc/Timer.h"
 #include "Dump.h"
+#include "Motor.h"
 
 volatile uint32_t JitterReady = 0;
 
@@ -49,24 +50,40 @@ int main(void){
   }
 }
 #elif DEBUG_MODE == 3
-// MOTOR TEST
+// SLAVE-MCU MOTOR TEST
+// Change these two variables from the debugger.  The test never starts a
+// motor automatically because the repository does not define a safe run time.
+volatile uint8_t MotorTest_Number = 1;
+volatile uint8_t MotorTest_Run = 0;
+
 int main(void){
-  uint32_t n=0;
+  uint8_t lastNumber = 0;
+  uint8_t lastRun = 0;
+
   __disable_irq(); 
   LaunchPad_Init();
   Clock_Init_HFXT_40_80MHz(0);  // 0.005% accurate running off external crystal oscillator
+  Motor_Init();
+  __enable_irq();
 
-  ST7735_InitR(INITR_REDTAB); //INITR_REDTAB for AdaFruit, INITR_BLACKTAB for SPI HiLetgo ST7735R
-  ST7735_FillScreen(ST7735_BLACK);
-  ST7735_SetCursor(0, 0);  
-  ST7735_OutString("ECE445L main0\n");
-  ST7735_OutString("Ramp output to DAC\n");
-  TIMG0->COUNTERREGS.CTRCTL &= ~0x01; // disarm if not using SDC
-  TLV5616_Init(0);
   while(1){
-    TLV5616_OutNonBlocking(n);
-    n = (n+1)&0x0FFF; // 0 to 4095
-    Clock_Delay(43);
+    uint8_t requestedNumber = MotorTest_Number;
+    uint8_t requestedRun = MotorTest_Run;
+
+    if(requestedNumber != lastNumber){
+      Motor_Select(requestedNumber);
+      lastNumber = requestedNumber;
+      lastRun = 0;
+    }
+
+    if(requestedRun != lastRun){
+      if(requestedRun){
+        if(!Motor_Start()) MotorTest_Run = 0;
+      }else{
+        Motor_Stop();
+      }
+      lastRun = MotorTest_Run;
+    }
   }
 }
 #elif DEBUG_MODE == 4

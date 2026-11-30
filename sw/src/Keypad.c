@@ -9,15 +9,22 @@
 #define NUM_ROWS 4
 #define NUM_COLS 4
 
-#define PB1_MASK 1u<<1
-#define PA28_MASK 1u<<28
-#define PA31_MASK 1u<<31
-#define PB20_MASK 1u<<20
+/*
+ * PCB keypad connector J_Keypad:
+ *   R1..R4 (pins 1..4) -> PA4, PA7, PA23, PA26 (inputs)
+ *   C1..C4 (pins 5..8) -> PA0, PA1, PA3, PA11 (outputs)
+ * PA0 and PA1 are open-drain-only pins.  The PCB provides their required
+ * pull-ups (R_PU7 and R_PU8), so writing a one deselects those columns.
+ */
+#define PA0_MASK  (1u << 0)
+#define PA1_MASK  (1u << 1)
+#define PA3_MASK  (1u << 3)
+#define PA11_MASK (1u << 11)
 
-#define PB18_MASK 1u<<18
-#define PA18_MASK 1u<<18
-#define PA24_MASK 1u<<24
-#define PA17_MASK 1u<<17
+#define PA4_MASK  (1u << 4)
+#define PA7_MASK  (1u << 7)
+#define PA23_MASK (1u << 23)
+#define PA26_MASK (1u << 26)
 
 // uint16_t prevState; //bit vector
 static char inputQueue[MAX_QUEUE_SIZE]; // input buffer
@@ -80,22 +87,21 @@ void MatrixKeypad_Flush(void) {
 }
 
 void Keypad_Init(void){
-     // ****ECE445L write this ****
-    // outputs, HiZ mode
-    IOMUX->SECCFG.PINCM[PB1INDEX]  = (uint32_t) 0x02000081;
-    IOMUX->SECCFG.PINCM[PA28INDEX]  = (uint32_t) 0x02000081;
-    IOMUX->SECCFG.PINCM[PA31INDEX]  = (uint32_t) 0x02000081;
-    IOMUX->SECCFG.PINCM[PB20INDEX]  = (uint32_t) 0x02000081;
-    // set outputs
-    GPIOB->DOE31_0 |= 1<<1 | 1<<20;
-    GPIOA->DOE31_0 |= 1<<28 | 1<<31;
-    GPIOB->DOUTCLR31_0 = 1<<1 | 1<<20;
-    GPIOA->DOUTCLR31_0 = 1<<28 | 1<<31;
-    // inputs, pull-up resistors
-    IOMUX->SECCFG.PINCM[PB18INDEX]  = (uint32_t) 0x00060081;
-    IOMUX->SECCFG.PINCM[PA18INDEX]  = (uint32_t) 0x00060081;
-    IOMUX->SECCFG.PINCM[PA24INDEX]  = (uint32_t) 0x00060081;
-    IOMUX->SECCFG.PINCM[PA17INDEX]  = (uint32_t) 0x00060081;
+    const uint32_t columnMask = PA0_MASK | PA1_MASK | PA3_MASK | PA11_MASK;
+
+    // C1..C4 are GPIO outputs.  Start with every column deselected (high).
+    IOMUX->SECCFG.PINCM[PA0INDEX]  = (uint32_t) 0x02000081;
+    IOMUX->SECCFG.PINCM[PA1INDEX]  = (uint32_t) 0x02000081;
+    IOMUX->SECCFG.PINCM[PA3INDEX]  = (uint32_t) 0x02000081;
+    IOMUX->SECCFG.PINCM[PA11INDEX] = (uint32_t) 0x02000081;
+    GPIOA->DOUTSET31_0 = columnMask;
+    GPIOA->DOESET31_0  = columnMask;
+
+    // R1..R4 are negative-logic inputs with internal pull-ups.
+    IOMUX->SECCFG.PINCM[PA4INDEX]  = (uint32_t) 0x00060081;
+    IOMUX->SECCFG.PINCM[PA7INDEX]  = (uint32_t) 0x00060081;
+    IOMUX->SECCFG.PINCM[PA23INDEX] = (uint32_t) 0x00060081;
+    IOMUX->SECCFG.PINCM[PA26INDEX] = (uint32_t) 0x00060081;
 }
 
 typedef const struct OutputAlias{
@@ -105,10 +111,10 @@ typedef const struct OutputAlias{
 } OutputAlias;
 
 static const OutputAlias GPIOOutputs[NUM_COLS] = { // Column indices
-    {&(GPIOB->DOUTSET31_0), &(GPIOB->DOUTCLR31_0), PB1_MASK}, // PB1, col 0
-    {&(GPIOA->DOUTSET31_0), &(GPIOA->DOUTCLR31_0), PA28_MASK}, // PA28, col 1
-    {&(GPIOA->DOUTSET31_0), &(GPIOA->DOUTCLR31_0), PA31_MASK}, // PA31, col 2
-    {&(GPIOB->DOUTSET31_0), &(GPIOB->DOUTCLR31_0), PB20_MASK} // PB20, col 3
+    {&(GPIOA->DOUTSET31_0), &(GPIOA->DOUTCLR31_0), PA0_MASK},  // C1, col 0
+    {&(GPIOA->DOUTSET31_0), &(GPIOA->DOUTCLR31_0), PA1_MASK},  // C2, col 1
+    {&(GPIOA->DOUTSET31_0), &(GPIOA->DOUTCLR31_0), PA3_MASK},  // C3, col 2
+    {&(GPIOA->DOUTSET31_0), &(GPIOA->DOUTCLR31_0), PA11_MASK}  // C4, col 3
 };
 
 typedef const struct InputAlias{
@@ -117,10 +123,10 @@ typedef const struct InputAlias{
 } InputAlias;
 
 static const InputAlias GPIOInputs[NUM_ROWS] = { // Row indices
-    {&(GPIOB->DIN31_0), PB18_MASK}, // PB18, row 0
-    {&(GPIOA->DIN31_0), PA18_MASK}, // PA18, row 1
-    {&(GPIOA->DIN31_0), PA24_MASK}, // PA24, row 2
-    {&(GPIOA->DIN31_0), PA17_MASK}, // PA17, row 3
+    {&(GPIOA->DIN31_0), PA4_MASK},  // R1, row 0
+    {&(GPIOA->DIN31_0), PA7_MASK},  // R2, row 1
+    {&(GPIOA->DIN31_0), PA23_MASK}, // R3, row 2
+    {&(GPIOA->DIN31_0), PA26_MASK}, // R4, row 3
 };
 
 static const char KeyMap[NUM_ROWS][NUM_COLS] = {
