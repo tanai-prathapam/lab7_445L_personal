@@ -53,7 +53,7 @@ int main(void){
 // SLAVE-MCU MOTOR TEST
 // Change these two variables from the debugger.  The test never starts a
 // motor automatically because the repository does not define a safe run time.
-volatile uint8_t MotorTest_Number = 1;
+volatile uint8_t MotorTest_Number = 0;
 volatile uint8_t MotorTest_Run = 0;
 
 int main(void){

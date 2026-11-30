@@ -56,28 +56,53 @@ void Motor_Init(void){
 
     GPIOA->DOUTCLR31_0 = MOTOR_ADDRESS_PINS;
     GPIOA->DOESET31_0 = MOTOR_ADDRESS_PINS;
-    selectedMotor = 0;
+    selectedMotor = MOTOR_NONE;
     motorRunning = 0;
+}
+
+int Motor_NumberFromKey(char key, uint8_t *motorNumber){
+    uint8_t number;
+
+    if(motorNumber == 0) return 0;
+
+    switch(key){
+        case '1': number = 0u;  break;
+        case '2': number = 1u;  break;
+        case '3': number = 2u;  break;
+        case '4': number = 3u;  break;
+        case '5': number = 4u;  break;
+        case '6': number = 5u;  break;
+        case '7': number = 6u;  break;
+        case '8': number = 7u;  break;
+        case '9': number = 8u;  break;
+        case '*': number = 9u;  break;
+        case '0': number = 10u; break;
+        case '#': number = 11u; break;
+        default: return 0;
+    }
+
+    *motorNumber = number;
+    return 1;
 }
 
 int Motor_Select(uint8_t motorNumber){
     if((motorNumber < MOTOR_FIRST) || (motorNumber > MOTOR_LAST)){
         Motor_Stop();
         GPIOA->DOUTCLR31_0 = MOTOR_ADDRESS_PINS;
-        selectedMotor = 0;
+        selectedMotor = MOTOR_NONE;
         return 0;
     }
 
     // Never change the decoder address while a motor output is enabled.
     Motor_Stop();
     GPIOA->DOUTCLR31_0 = MOTOR_ADDRESS_PINS;
-    GPIOA->DOUTSET31_0 = Motor_AddressPins(motorNumber);
+    GPIOA->DOUTSET31_0 = Motor_AddressPins((uint8_t)(motorNumber + 1u));
     selectedMotor = motorNumber;
     return 1;
 }
 
 int Motor_Start(void){
-    if(selectedMotor == 0u) return 0;
+    if(selectedMotor == MOTOR_NONE) return 0;
 
     // DOUT is held low; enabling PA0's driver asserts active-low INH.
     GPIOA->DOUTCLR31_0 = MOTOR_INH_PIN;

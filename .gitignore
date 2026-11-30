@@ -142,3 +142,6 @@ RemoteSystemsTempFiles/
 .settings/
 .launches/
 /.metadata/
+hw/ECE445L_Lab7/.history
+sw/src/.codex/skills/
+sw/src/AGENTS.md
