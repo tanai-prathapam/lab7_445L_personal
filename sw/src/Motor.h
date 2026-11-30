@@ -3,9 +3,12 @@
 
 #include <stdint.h>
 
-#define MOTOR_FIRST 0u
-#define MOTOR_LAST  11u
+#define MOTOR_FIRST 1u
+#define MOTOR_LAST  12u
 #define MOTOR_NONE  0xFFu
+
+extern uint8_t selectedMotor;
+extern uint8_t motorRunning;
 
 // Initialize the slave-MCU motor decoder interface with all motors off.
 // JP_Motor1..JP_Motor4 must each connect center pin 2 to decoder pin 3.

@@ -145,6 +145,7 @@ int main(void) {
   Clock_Init_HFXT_40_80MHz(0);  // 0.005% accurate running off external crystal oscillator
   ST7735_InitR(INITR_GREENTAB);
   Keypad_Init();
+  Motor_Init();
 
   TimerG0_IntArm(1000, 79, 2);
   __enable_irq();
@@ -193,6 +194,13 @@ int main(void) {
       count++;
       ST7735_SetCursor(9,10); ST7735_OutUDec(count);
       ST7735_SetCursor(9,11); ST7735_OutChar(c);
+      if (!Motor_Select(c)) {
+        ST7735_SetCursor(0,14); ST7735_OutString("ERROR: Not Valid Motor!!!"); 
+      }
+      else { //valid motor
+        ST7735_SetCursor(0,15); ST7735_OutString("selectedMotor: "); ST7735_OutUHex2(selectedMotor, ST7735_YELLOW);
+        Motor_Start(); //uses selectedMotor g var
+      }
     }
   }
 

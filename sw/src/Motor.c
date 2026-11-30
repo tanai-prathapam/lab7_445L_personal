@@ -25,8 +25,8 @@
 #define MOTOR_ADDRESS_PINS \
     (MOTOR_D1_PIN | MOTOR_D2_PIN | MOTOR_D3_PIN | MOTOR_D4_PIN)
 
-static uint8_t selectedMotor;
-static uint8_t motorRunning;
+uint8_t selectedMotor;
+uint8_t motorRunning;
 
 static uint32_t Motor_AddressPins(uint8_t address){
     uint32_t pins = 0;
@@ -96,7 +96,7 @@ int Motor_Select(uint8_t motorNumber){
     // Never change the decoder address while a motor output is enabled.
     Motor_Stop();
     GPIOA->DOUTCLR31_0 = MOTOR_ADDRESS_PINS;
-    GPIOA->DOUTSET31_0 = Motor_AddressPins((uint8_t)(motorNumber + 1u));
+    GPIOA->DOUTSET31_0 = Motor_AddressPins((uint8_t)(motorNumber));
     selectedMotor = motorNumber;
     return 1;
 }
