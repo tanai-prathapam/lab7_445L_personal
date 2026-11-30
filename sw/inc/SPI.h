@@ -40,7 +40,16 @@
 #ifndef __SPI_H__
 #define __SPI_H__
 
-#define ECE445L_Lab6 0
+#include "Lab7.h"
+
+#define ECE445L_Lab6 1
+
+#if DEBUG_MODE == 0 || DEBUG_MODE == 4 || DEBUG_MODE == 5
+#define SPI1_HAS_SD_CARD 0
+#else
+#define SPI1_HAS_SD_CARD 1
+#endif
+
 #if ECE445L_Lab6
 // SPI1 SCLK
 #define SPI1_SCLKINDEX (PA17INDEX)  // PA17 is SPI1 SCLK

@@ -82,7 +82,9 @@
 int LCDresetFlag;
 void SPI1_Init(void){
   TimerG0_IntArm(1000,40,1);            // initialize TimerG0 for 1 ms interrupts
+  #if SPI1_HAS_SD_CARD
   CS_Init();                            // initialize whichever GPIO pin is CS for the SD card
+  #endif
   uint32_t busfreq =  Clock_Freq();
       // assumes GPIOA and GPIOB are reset and powered previously
       // RSTCLR to SPI1 peripherals
@@ -104,7 +106,9 @@ void SPI1_Init(void){
 //  IOMUX->SECCFG.PINCM[PB15INDEX] = 0x00000081;  // GPIO output, LCD !RST
 //  IOMUX->SECCFG.PINCM[PB16INDEX] = 0x00000081;  // GPIO output, LCD RS
 // ** IOMUX->SECCFG.PINCM[PA13INDEX] = 0x00000081;  // GPIO output, LCD RS
+#if SPI1_HAS_SD_CARD
   IOMUX->SECCFG.PINCM[SPI1_POCIINDEX]  = 0x00040083;  // SPI1 POCI
+#endif
   IOMUX->SECCFG.PINCM[TFT_CS_INDEX]  = 0x00000081;  // PB6 is regular GPIO
 //  IOMUX->SECCFG.PINCM[PB6INDEX]  = 0x00000081;  // PB6 is regular GPIO
   Clock_Delay(24); // time for gpio to power up
@@ -190,7 +194,9 @@ void CS_Init(void){
 void TFT_OutData(char data){char response;
  // while((SPI1->STAT&0x02) == 0x00){}; // spin if TxFifo full
   while((SPI1->STAT&0x10) == 0x10){}; // spin if SPI busy
+  #if SPI1_HAS_SD_CARD
   SDC_CS_HIGH(); // PB0 high
+  #endif
   TFT_CS_LOW();  // PB6 low
  // GPIOB->DOUTSET31_0 = 1<<16;         // RS=PB16=1 for data
   TFT_DC_HIGH();  // RS=PB16=1 for data
@@ -206,7 +212,9 @@ void TFT_OutData(char data){char response;
  // Output: none
  void TFT_OutCommand(char command){char response;
    while((SPI1->STAT&0x10) == 0x10){}; // spin if SPI busy
+   #if SPI1_HAS_SD_CARD
    SDC_CS_HIGH(); // PB0 high
+   #endif
    TFT_CS_LOW();  // PB6 low
    //GPIOB->DOUTCLR31_0 = 1<<16;         // RS=PB16=0 for command
    TFT_DC_LOW(); // RS=PB16=0 for command
