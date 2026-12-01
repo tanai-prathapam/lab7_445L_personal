@@ -12,9 +12,8 @@
  *   PA0  -> MC14514 INH, with a 10-kohm pull-up
  *
  * The MC14514 has active-high selected outputs.  INH=1 forces every output
- * low, while INH=0 enables the addressed output.  PA0 is open-drain-only, so
- * driving it low enables the selected motor and releasing it lets the PCB
- * pull-up inhibit all motors.
+ * low, while INH=0 enables the addressed output.  The PCB pull-up keeps INH
+ * high while the MCU is reset; after initialization PA0 actively drives INH.
  */
 #define MOTOR_D1_PIN  (1u << 26)
 #define MOTOR_D2_PIN  (1u << 23)
@@ -38,24 +37,24 @@ static uint32_t Motor_AddressPins(uint8_t address){
 }
 
 void Motor_Stop(void){
-    // PA0 high-impedance + the PCB pull-up makes INH=1 (all outputs low).
-    GPIOA->DOECLR31_0 = MOTOR_INH_PIN;
+    // INH=1 forces every decoder output low.
+    GPIOA->DOUTSET31_0 = MOTOR_INH_PIN;
     motorRunning = 0;
 }
 
 void Motor_Init(void){
-    // Put the decoder in the safe inhibited state before enabling address pins.
-    GPIOA->DOUTCLR31_0 = MOTOR_INH_PIN;
-    GPIOA->DOECLR31_0 = MOTOR_INH_PIN;
-    IOMUX->SECCFG.PINCM[PA0INDEX] = (uint32_t) 0x02000081;
+    // Configure INH and D1..D4 as ordinary push-pull GPIO outputs.
+    IOMUX->SECCFG.PINCM[PA0INDEX] = (uint32_t) 0x00000081;
 
-    IOMUX->SECCFG.PINCM[PA26INDEX] = (uint32_t) 0x02000081;
-    IOMUX->SECCFG.PINCM[PA23INDEX] = (uint32_t) 0x02000081;
-    IOMUX->SECCFG.PINCM[PA8INDEX]  = (uint32_t) 0x02000081;
-    IOMUX->SECCFG.PINCM[PA10INDEX] = (uint32_t) 0x02000081;
+    IOMUX->SECCFG.PINCM[PA26INDEX] = (uint32_t) 0x00000081;
+    IOMUX->SECCFG.PINCM[PA23INDEX] = (uint32_t) 0x00000081;
+    IOMUX->SECCFG.PINCM[PA8INDEX]  = (uint32_t) 0x00000081;
+    IOMUX->SECCFG.PINCM[PA10INDEX] = (uint32_t) 0x00000081;
 
+    // Set the safe levels before enabling the output drivers.
+    GPIOA->DOUTSET31_0 = MOTOR_INH_PIN;
     GPIOA->DOUTCLR31_0 = MOTOR_ADDRESS_PINS;
-    GPIOA->DOESET31_0 = MOTOR_ADDRESS_PINS;
+    GPIOA->DOESET31_0 = MOTOR_INH_PIN | MOTOR_ADDRESS_PINS;
     selectedMotor = MOTOR_NONE;
     motorRunning = 0;
 }
@@ -89,7 +88,7 @@ int Motor_Select(uint8_t motorNumber){
     if((motorNumber < MOTOR_FIRST) || (motorNumber > MOTOR_LAST)){
         Motor_Stop();
         GPIOA->DOUTCLR31_0 = MOTOR_ADDRESS_PINS;
-        selectedMotor = motorNumber;
+        selectedMotor = MOTOR_NONE;
         return 0;
     }
 
@@ -104,9 +103,8 @@ int Motor_Select(uint8_t motorNumber){
 int Motor_Start(void){
     if(selectedMotor == MOTOR_NONE) return 0;
 
-    // DOUT is held low; enabling PA0's driver asserts active-low INH.
+    // INH=0 enables the decoder output selected by D1..D4.
     GPIOA->DOUTCLR31_0 = MOTOR_INH_PIN;
-    GPIOA->DOESET31_0 = MOTOR_INH_PIN;
     motorRunning = 1;
     return 1;
 }
