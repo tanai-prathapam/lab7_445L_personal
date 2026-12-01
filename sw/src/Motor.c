@@ -89,7 +89,7 @@ int Motor_Select(uint8_t motorNumber){
     if((motorNumber < MOTOR_FIRST) || (motorNumber > MOTOR_LAST)){
         Motor_Stop();
         GPIOA->DOUTCLR31_0 = MOTOR_ADDRESS_PINS;
-        selectedMotor = MOTOR_NONE;
+        selectedMotor = motorNumber;
         return 0;
     }
 

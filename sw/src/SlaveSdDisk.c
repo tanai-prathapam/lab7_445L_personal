@@ -10,9 +10,7 @@
 #if !ECE445L_Lab6
 #error Select the Port A PCB pin map in SPI.h before building the slave SD driver.
 #endif
-#if defined(SPI1_HAS_SD_CARD) && !SPI1_HAS_SD_CARD
-#error Enable SPI1_HAS_SD_CARD for the slave.
-#endif
+#if defined(SPI1_HAS_SD_CARD) && SPI1_HAS_SD_CARD
 
 enum {
     SD_OK = 0,
@@ -291,3 +289,4 @@ DRESULT disk_ioctl(BYTE drive, BYTE command, void *buffer) {
         return RES_PARERR;
     }
 }
+#endif

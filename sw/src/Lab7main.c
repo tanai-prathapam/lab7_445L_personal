@@ -54,8 +54,8 @@ int main(void){
 // SLAVE-MCU MOTOR TEST
 // Change these two variables from the debugger.  The test never starts a
 // motor automatically because the repository does not define a safe run time.
-volatile uint8_t MotorTest_Number = 0;
-volatile uint8_t MotorTest_Run = 0;
+volatile uint8_t MotorTest_Number = 1;
+volatile uint8_t MotorTest_Run = 1;
 
 int main(void){
   uint8_t lastNumber = 0;
@@ -67,24 +67,35 @@ int main(void){
   Motor_Init();
   __enable_irq();
 
+// if (!Motor_Select(c)) {
+//         ST7735_SetCursor(0,14); ST7735_OutString("ERROR: Not Valid Motor!!!"); 
+//       }
+//       else { //valid motor
+//         ST7735_SetCursor(0,15); ST7735_OutString("selectedMotor: "); ST7735_OutUHex2(selectedMotor, ST7735_YELLOW);
+//         Motor_Start(); //uses selectedMotor g var
+//       }
+
+    Motor_Select(1);
+    Motor_Start();
+
   while(1){
     uint8_t requestedNumber = MotorTest_Number;
     uint8_t requestedRun = MotorTest_Run;
 
-    if(requestedNumber != lastNumber){
-      Motor_Select(requestedNumber);
-      lastNumber = requestedNumber;
-      lastRun = 0;
-    }
+    // if(requestedNumber != lastNumber){
+    //   Motor_Select(requestedNumber);
+    //   lastNumber = requestedNumber;
+    //   lastRun = 0;
+    //}
 
-    if(requestedRun != lastRun){
-      if(requestedRun){
-        if(!Motor_Start()) MotorTest_Run = 0;
-      }else{
-        Motor_Stop();
-      }
-      lastRun = MotorTest_Run;
-    }
+    // if(requestedRun != lastRun){
+    //   if(requestedRun){
+    //     if(!Motor_Start()) MotorTest_Run = 0;
+    //   }else{
+    //     Motor_Stop();
+    //   }
+    //   lastRun = MotorTest_Run;
+    // }
   }
 }
 #elif DEBUG_MODE == 4
@@ -196,13 +207,6 @@ int main(void) {
       count++;
       ST7735_SetCursor(9,10); ST7735_OutUDec(count);
       ST7735_SetCursor(9,11); ST7735_OutChar(c);
-      if (!Motor_Select(c)) {
-        ST7735_SetCursor(0,14); ST7735_OutString("ERROR: Not Valid Motor!!!"); 
-      }
-      else { //valid motor
-        ST7735_SetCursor(0,15); ST7735_OutString("selectedMotor: "); ST7735_OutUHex2(selectedMotor, ST7735_YELLOW);
-        Motor_Start(); //uses selectedMotor g var
-      }
     }
   }
 
@@ -242,33 +246,49 @@ int main(void){
   // TIMG0->COUNTERREGS.CTRCTL &= ~0x01; // disarm G0 if not using SDC
   ST7735_InitR(INITR_BLACKTAB); //INITR_REDTAB for AdaFruit, INITR_BLACKTAB for SPI HiLetgo ST7735R
 
-  const char message[] = "Hello from the slave\r\n";
-  char buffer[64];
+  ST7735_SetRotation(2);
+  ST7735_FillScreen(ST7735_BLACK);
+  ST7735_SetTextColor(ST7735_WHITE);
+
+  ST7735_SetCursor(0, 0);
+  ST7735_OutString("TFT OK");
+  ST7735_SetCursor(0, 1);
+  ST7735_OutString("Testing SD...");
+
+  const char message[] = "Hello from the slave";
+  char buffer[64] = {0};
   UINT bytesWritten = 0;
   UINT bytesRead = 0;
 
-  FRESULT result = SlaveSd_Mount();
+  char *stage = "Mount";
+  volatile FRESULT result = SlaveSd_Mount();
 
   if (result == FR_OK) {
+    stage = "Write";
     result = SD_Write("DEMO.TXT", message, sizeof(message) - 1, &bytesWritten);
   }
 
   if (result == FR_OK) {
+    stage = "Read";
     result = SD_Read("DEMO.TXT", buffer, sizeof(buffer) - 1, &bytesRead);
   }
 
+  ST7735_SetCursor(0, 3);
   if (result == FR_OK) {
-      buffer[bytesRead] = '\0';  // Terminate the text to view SD card reading in CCS
+      buffer[bytesRead] = '\0';
+      ST7735_OutString("SD readback OK");
+      ST7735_SetCursor(0, 4);
+      ST7735_OutString(buffer);
+  } else {
+      ST7735_OutString(stage);
+      ST7735_OutString(" error ");
+      ST7735_OutUDec((uint32_t)result);
   }
 
-  ST7735_FillScreen(ST7735_BLACK);
-  ST7735_SetRotation(2);
-  // Switch_Init();
-  // Debug_Init();
-  // JitterReady = 0;
-  
-  ST7735_OutString(buffer);
-  
+  while (1) {
+      __NOP();
+  }
+
 }
 #endif
 
