@@ -22,6 +22,8 @@
 #include "../inc/Timer.h"
 #include "Dump.h"
 #include "Motor.h"
+#include "MotorSPI.h"
+#include "MotorProtocol.h"
 #include "SlaveSdFiles.h"
 
 volatile uint32_t JitterReady = 0;
@@ -51,51 +53,17 @@ int main(void){
   }
 }
 #elif DEBUG_MODE == 3
-// SLAVE-MCU MOTOR TEST
-// Change these two variables from the debugger.  The test never starts a
-// motor automatically because the repository does not define a safe run time.
-volatile uint8_t MotorTest_Number = 1;
-volatile uint8_t MotorTest_Run = 1;
-
+// UC2: SPI motor target. UC1 owns the user-facing bottom LCD.
 int main(void){
-  uint8_t lastNumber = 0;
-  uint8_t lastRun = 0;
-
   __disable_irq(); 
   LaunchPad_Init();
   Clock_Init_HFXT_40_80MHz(0);  // 0.005% accurate running off external crystal oscillator
   Motor_Init();
+  MotorSPI_TargetInit();
   __enable_irq();
 
-// if (!Motor_Select(c)) {
-//         ST7735_SetCursor(0,14); ST7735_OutString("ERROR: Not Valid Motor!!!"); 
-//       }
-//       else { //valid motor
-//         ST7735_SetCursor(0,15); ST7735_OutString("selectedMotor: "); ST7735_OutUHex2(selectedMotor, ST7735_YELLOW);
-//         Motor_Start(); //uses selectedMotor g var
-//       }
-
-    Motor_Select(1);
-    Motor_Start();
-
   while(1){
-    uint8_t requestedNumber = MotorTest_Number;
-    uint8_t requestedRun = MotorTest_Run;
-
-    // if(requestedNumber != lastNumber){
-    //   Motor_Select(requestedNumber);
-    //   lastNumber = requestedNumber;
-    //   lastRun = 0;
-    //}
-
-    // if(requestedRun != lastRun){
-    //   if(requestedRun){
-    //     if(!Motor_Start()) MotorTest_Run = 0;
-    //   }else{
-    //     Motor_Stop();
-    //   }
-    //   lastRun = MotorTest_Run;
-    // }
+    MotorSPI_Process();
   }
 }
 #elif DEBUG_MODE == 4
@@ -147,6 +115,8 @@ void TIMG0_IRQHandler(void){// runs every 1ms
 
 int main(void) {
   char c;
+  uint8_t motorNumber;
+  MotorSPI_Result sendResult;
   uint16_t map, lastMap = 0xFFFF;
   uint32_t count = 0;
   uint32_t line = 4;
@@ -158,7 +128,7 @@ int main(void) {
   ST7735_InitR(INITR_GREENTAB);
   ST7735_SetRotation(2);        // Rotate 180° from orientation 0
   Keypad_Init();
-  Motor_Init();
+  MotorSPI_ControllerInit();
 
   TimerG0_IntArm(1000, 40, 2);
   __enable_irq();
@@ -207,6 +177,22 @@ int main(void) {
       count++;
       ST7735_SetCursor(9,10); ST7735_OutUDec(count);
       ST7735_SetCursor(9,11); ST7735_OutChar(c);
+
+      // A-D chooses a row; a numeric key chooses one of three columns.
+      sendResult = MotorSPI_HandleKey(c, &motorNumber);
+      ST7735_SetCursor(0,14); ST7735_OutString("                     ");
+      ST7735_SetCursor(0,14);
+      if(sendResult == MOTOR_SPI_SENT){
+        ST7735_OutString("Motor accepted: ");
+        ST7735_OutUDec(motorNumber);
+      }else if(sendResult == MOTOR_SPI_ROW_SELECTED){
+        ST7735_OutString("Selected row: ");
+        ST7735_OutChar(c);
+      }else if(sendResult == MOTOR_SPI_INVALID_KEY){
+        ST7735_OutString("Select row/column");
+      }else{
+        ST7735_OutString("SPI target error");
+      }
     }
   }
 

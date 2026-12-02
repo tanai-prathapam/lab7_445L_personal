@@ -59,31 +59,6 @@ void Motor_Init(void){
     motorRunning = 0;
 }
 
-int Motor_NumberFromKey(char key, uint8_t *motorNumber){
-    uint8_t number;
-
-    if(motorNumber == 0) return 0;
-
-    switch(key){
-        case '1': number = 0u;  break;
-        case '2': number = 1u;  break;
-        case '3': number = 2u;  break;
-        case '4': number = 3u;  break;
-        case '5': number = 4u;  break;
-        case '6': number = 5u;  break;
-        case '7': number = 6u;  break;
-        case '8': number = 7u;  break;
-        case '9': number = 8u;  break;
-        case '*': number = 9u;  break;
-        case '0': number = 10u; break;
-        case '#': number = 11u; break;
-        default: return 0;
-    }
-
-    *motorNumber = number;
-    return 1;
-}
-
 int Motor_Select(uint8_t motorNumber){
     if((motorNumber < MOTOR_FIRST) || (motorNumber > MOTOR_LAST)){
         Motor_Stop();

@@ -1,0 +1,55 @@
+#include <assert.h>
+#include <stdint.h>
+#include "../MotorProtocol.h"
+
+int main(void){
+  static const char rowKeys[4] = {'A','B','C','D'};
+  static const char columnKeys[3][3] = {
+    {'1','4','7'}, {'2','5','8'}, {'3','6','9'}
+  };
+  uint8_t packet[MOTOR_PROTOCOL_SIZE];
+  uint8_t number;
+  uint8_t row;
+  uint8_t column;
+  uint32_t r;
+  uint32_t c;
+  uint32_t alias;
+
+  for(r = 0; r < 4u; r++){
+    assert(MotorProtocol_RowFromKey(rowKeys[r], &row));
+    assert(row == r);
+    for(c = 0; c < 3u; c++){
+      for(alias = 0; alias < 3u; alias++){
+        assert(MotorProtocol_ColumnFromKey(columnKeys[c][alias], &column));
+        assert(column == c);
+      }
+      assert(MotorProtocol_NumberFromRowColumn(row, (uint8_t)c, &number));
+      assert(number == (uint8_t)((r * 3u) + c + 1u));
+      assert(MotorProtocol_EncodeSelect(number, packet));
+      assert(MotorProtocol_DecodeSelect(packet, MOTOR_PROTOCOL_SIZE, &number));
+      assert(number == (uint8_t)((r * 3u) + c + 1u));
+    }
+  }
+
+  assert(MotorProtocol_RowFromKey('a', &row));
+  assert(row == 0u);
+  assert(!MotorProtocol_RowFromKey('x', &row));
+  assert(!MotorProtocol_ColumnFromKey('*', &column));
+  assert(!MotorProtocol_ColumnFromKey('0', &column));
+  assert(!MotorProtocol_ColumnFromKey('#', &column));
+  assert(!MotorProtocol_NumberFromRowColumn(4u, 0u, &number));
+  assert(!MotorProtocol_NumberFromRowColumn(0u, 3u, &number));
+  assert(!MotorProtocol_EncodeSelect(0u, packet));
+  assert(!MotorProtocol_EncodeSelect(13u, packet));
+
+  assert(MotorProtocol_EncodeSelect(5u, packet));
+  packet[2] ^= 1u;
+  assert(!MotorProtocol_DecodeSelect(packet, MOTOR_PROTOCOL_SIZE, &number));
+  packet[2] ^= 1u;
+  packet[1] = 0u;
+  assert(!MotorProtocol_DecodeSelect(packet, MOTOR_PROTOCOL_SIZE, &number));
+  packet[1] = 13u;
+  assert(!MotorProtocol_DecodeSelect(packet, MOTOR_PROTOCOL_SIZE, &number));
+  assert(!MotorProtocol_DecodeSelect(packet, 2u, &number));
+  return 0;
+}
