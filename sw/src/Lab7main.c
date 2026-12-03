@@ -38,7 +38,95 @@ void SysTick_InitArm(uint32_t period, uint32_t priority){
   SysTick->CTRL = 0x07;      // enable SysTick with 80 MHz bus clock and interrupts
 }
 
-#if DEBUG_MODE == 2
+#if DEBUG_MODE == 0
+// Master MSPM0
+int main(void){
+  uint32_t n=0;
+  __disable_irq(); 
+  LaunchPad_Init();
+  Clock_Init_HFXT_40_80MHz(0);  // 0.005% accurate running off external crystal oscillator
+
+  ST7735_InitR(INITR_REDTAB); //INITR_REDTAB for AdaFruit, INITR_BLACKTAB for SPI HiLetgo ST7735R
+  ST7735_FillScreen(ST7735_BLACK);
+  ST7735_SetCursor(0, 0);  
+  ST7735_OutString("ECE445L main0\n");
+  ST7735_OutString("Ramp output to DAC\n");
+  TIMG0->COUNTERREGS.CTRCTL &= ~0x01; // disarm if not using SDC
+  TLV5616_Init(0);
+  while(1){
+    TLV5616_OutNonBlocking(n);
+    n = (n+1)&0x0FFF; // 0 to 4095
+    Clock_Delay(43);
+  }
+}
+#elif DEBUG_MODE == 1
+int main(void){ 
+  // Slave MSPM0
+  __disable_irq(); 
+  // TIMG0 647 load value with prescale of 27
+  // store arrays of uint16 create two macros one get 10 left bits and 6 for the right
+  // struct with arrays 16 bit for the note and 16 bit for the delay
+  // struct time ; tone
+
+  LaunchPad_Init();
+  Clock_Init_HFXT_40_80MHz(0);  // 0.005% accurate running off external crystal oscillator
+  // TIMG0->COUNTERREGS.CTRCTL &= ~0x01; // disarm G0 if not using SDC
+  ST7735_InitR(INITR_BLACKTAB); //INITR_REDTAB for AdaFruit, INITR_BLACKTAB for SPI HiLetgo ST7735R
+
+  ST7735_SetRotation(2);
+  ST7735_FillScreen(ST7735_BLACK);
+  ST7735_SetTextColor(ST7735_WHITE);
+
+  ST7735_SetCursor(0, 0);
+  ST7735_OutString("TFT OK");
+  ST7735_SetCursor(0, 1);
+  ST7735_OutString("Testing SD...");
+
+  const char message[] = "Hello from the slave";
+  char buffer[64] = {0};
+  UINT bytesWritten = 0;
+  UINT bytesRead = 0;
+
+  char *stage = "Mount";
+  volatile FRESULT result = SlaveSd_Mount();
+
+  if (result == FR_OK) {
+    stage = "Write";
+    result = SD_Write("DEMO.TXT", message, sizeof(message) - 1, &bytesWritten);
+  }
+
+  if (result == FR_OK) {
+    stage = "Read";
+    result = SD_Read("DEMO.TXT", buffer, sizeof(buffer) - 1, &bytesRead);
+  }
+
+  ST7735_SetCursor(0, 3);
+  if (result == FR_OK) {
+      buffer[bytesRead] = '\0';
+      ST7735_OutString("SD readback OK");
+      ST7735_SetCursor(0, 4);
+      ST7735_OutString(buffer);
+  } else {
+      ST7735_OutString(stage);
+      ST7735_OutString(" error ");
+      ST7735_OutUDec((uint32_t)result);
+  }
+
+  while (1) {
+      __NOP();
+  }
+
+}
+
+// -------------------      SysTick_Handler    -------------------------------
+// Interrupt service routine
+// Executed every 12.5ns*(period)
+#elif DEBUG_MODE == 2
+void SysTick_Handler(void){
+}
+
+
+#elif DEBUG_MODE == 2
 // MISTER TESTER
 int main(void){
   __disable_irq(); 
@@ -247,93 +335,254 @@ int main(void) {
       }
     }
   }
-
 }
-#elif DEBUG_MODE == 0
-// Master MSPM0
-int main(void){
-  uint32_t n=0;
-  __disable_irq(); 
-  LaunchPad_Init();
-  Clock_Init_HFXT_40_80MHz(0);  // 0.005% accurate running off external crystal oscillator
 
-  ST7735_InitR(INITR_REDTAB); //INITR_REDTAB for AdaFruit, INITR_BLACKTAB for SPI HiLetgo ST7735R
-  ST7735_FillScreen(ST7735_BLACK);
-  ST7735_SetCursor(0, 0);  
-  ST7735_OutString("ECE445L main0\n");
-  ST7735_OutString("Ramp output to DAC\n");
-  TIMG0->COUNTERREGS.CTRCTL &= ~0x01; // disarm if not using SDC
-  TLV5616_Init(0);
-  while(1){
-    TLV5616_OutNonBlocking(n);
-    n = (n+1)&0x0FFF; // 0 to 4095
-    Clock_Delay(43);
+
+#elif DEBUG_MODE == 6
+//------------------------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------------------------------------
+//---------------------------------------------------MAIN---UC1---MACHINE-------------------------------------
+//------------------------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------------------------------------
+
+typedef enum {
+  UC1_ADMIN,          //State 0
+  UC1_IDLE,           //State 1
+  UC1_CHECK_ID,       //State 2        
+  UC1_REJECT,         //State 3
+  UC1_KEYPAD_INPUT,   //State 4
+  UC1_DISPENSE_WAIT5  //State 5 - waiting for UC2 to finish dispense 
+} UC1_State;
+
+static UC1_State state;
+static uint8_t selectedMotor = MOTOR_NONE;
+
+void TIMG0_IRQHandler(void){// runs every 1ms
+  if((TIMG0->CPU_INT.IIDX) == 1){ // this will acknowledge
+    static uint16_t counter = 0;
+    counter = (counter + 1) % 1000;
+    if(counter % 100 == 0) {
+        MatrixKeypad_Task();
+      }
   }
 }
-#else
-int main(void){ 
-  // Slave MSPM0
-  __disable_irq(); 
-  // TIMG0 647 load value with prescale of 27
-  // store arrays of uint16 create two macros one get 10 left bits and 6 for the right
-  // struct with arrays 16 bit for the note and 16 bit for the delay
-  // struct time ; tone
 
-  LaunchPad_Init();
-  Clock_Init_HFXT_40_80MHz(0);  // 0.005% accurate running off external crystal oscillator
-  // TIMG0->COUNTERREGS.CTRCTL &= ~0x01; // disarm G0 if not using SDC
-  ST7735_InitR(INITR_BLACKTAB); //INITR_REDTAB for AdaFruit, INITR_BLACKTAB for SPI HiLetgo ST7735R
-
-  ST7735_SetRotation(2);
+static void ChangeState(UC1_State next){
+  state = next;
   ST7735_FillScreen(ST7735_BLACK);
-  ST7735_SetTextColor(ST7735_WHITE);
-
   ST7735_SetCursor(0, 0);
-  ST7735_OutString("TFT OK");
-  ST7735_SetCursor(0, 1);
-  ST7735_OutString("Testing SD...");
 
-  const char message[] = "Hello from the slave";
-  char buffer[64] = {0};
-  UINT bytesWritten = 0;
-  UINT bytesRead = 0;
-
-  char *stage = "Mount";
-  volatile FRESULT result = SlaveSd_Mount();
-
-  if (result == FR_OK) {
-    stage = "Write";
-    result = SD_Write("DEMO.TXT", message, sizeof(message) - 1, &bytesWritten);
+  switch(state){
+    case UC1_ADMIN:
+      //fill in
+      break;
+    case UC1_IDLE:
+      selectedMotor = MOTOR_NONE;
+      //Idle SCREEEN()
+      //Idle MUSIC()
+      ST7735_OutString("Scan UT ID");
+      break;
+    case UC1_REJECT:
+      ST7735_OutString("Already scanned!");
+      //Already scanned SCREEN()
+      //ALready scanned MUSIC()
+      break;
+    case UC1_KEYPAD_INPUT:
+      ST7735_OutString("Enter selection\nPress # to go");
+      break;
+    case UC1_DISPENSE_WAIT:
+      ST7735_OutString("Dispensing...");
+      break;
+    case UC1_RESET_DELAY:
+      ST7735_OutString("Resetting...");
+      break;
+    default:
+      break;
   }
+}
 
-  if (result == FR_OK) {
-    stage = "Read";
-    result = SD_Read("DEMO.TXT", buffer, sizeof(buffer) - 1, &bytesRead);
+int main(void) {
+  
+  //Globals
+  char key;
+  uint8_t motorNumber;
+  MotorSPI_Result sendResult;
+  uint16_t map, lastMap = 0xFFFF;
+  uint32_t line = 4;
+  int32_t row, col;
+  
+  char barcode[BARCODE_MAX_LENGTH+1];
+  BarcodeResult result;
+  
+  __disable_irq();
+  LaunchPad_Init();
+  Clock_Init_HFXT_40_80MHz(0);  // 0.005% accurate running off external crystal oscillator
+  ST7735_InitR(INITR_GREENTAB);
+  ST7735_SetRotation(2);        // Rotate 180° from orientation 0
+  Keypad_Init();
+  MotorSPI_ControllerInit();
+  TimerG0_IntArm(1000, 40, 2);
+  if(!BarcodeReader_Init(40000000U,115200)){
+    __enable_irq();
+    UART_OutString("Barcode UART configuration invalid.\r\n");
+    while(1){__WFI();}
   }
+  __enable_irq();
 
-  ST7735_SetCursor(0, 3);
-  if (result == FR_OK) {
-      buffer[bytesRead] = '\0';
-      ST7735_OutString("SD readback OK");
-      ST7735_SetCursor(0, 4);
-      ST7735_OutString(buffer);
-  } else {
-      ST7735_OutString(stage);
-      ST7735_OutString(" error ");
-      ST7735_OutUDec((uint32_t)result);
+  ST7735_FillScreen(ST7735_BLACK);
+  ST7735_SetCursor(0,0); ST7735_OutString("Mode 6: UC1");
+
+  while(1) {
+    switch(state) {
+      case UC1_ADMIN:
+        // Handle admin mode, then return:
+        ChangeState(UC1_IDLE);
+        break;
+      
+      case UC1_IDLE:
+        if(MatrixKeypad_Get(&key)){
+          // Audio_PlayNotAllowed();
+        }
+
+        result = BarcodeReader_Read(barcode, sizeof(barcode));
+        if(result == BARCODE_READY){
+          ChangeState(UC1_CHECK_ID);
+        }
+        else if(result!=BARCODE_NONE){
+          UART_OutString("Barcode Read Failed!\n");
+          ChangeState(UC1_IDLE);
+        }
+        break;
+
+      case UC1_CHECK_ID:
+        if(IsAdminID(barcode)){
+          ChangeState(UC1_ADMIN);
+        } else if(IsFirstTimeID(barcode)){
+          StoreID(barcode);
+          ChangeState(UC1_KEYPAD_INPUT);
+        } else {
+          ChangeState(UC1_REJECT);
+        }
+
+        uint32_t saved=__get_PRIMASK();
+        __disable_irq();
+        if(!BarcodeReader_HasPendingInput()){
+            __DSB();
+            __WFI();
+        }
+        __set_PRIMASK(saved);
+        break;
+
+      case UC1_REJECT:
+        Clock_Delay1ms(2000);
+        ST7735_OutString("ID Already Scanned!");
+        ChangeState(UC1_IDLE);
+        break;
+
+      case UC1_KEYPAD_INPUT:
+        sendResult = MotorSPI_HandleKey(key, &motorNumber);
+        ST7735_SetCursor(0,12); ST7735_OutString("                     ");
+        ST7735_SetCursor(0,12);
+        if(sendResult == MOTOR_SPI_SENT){
+          ST7735_OutString("Motor accepted: ");
+          ST7735_OutUDec(motorNumber);
+          ChangeState(UC1_DISPENSE_WAIT); //Go to dispense state
+        }else if(sendResult == MOTOR_SPI_ROW_SELECTED){
+          ST7735_OutString("Selected row: ");
+          ST7735_OutChar(key);
+        }else if(sendResult == MOTOR_SPI_INVALID_KEY){
+          ST7735_OutString("Select row/column");
+        }else{
+          ST7735_OutString("SPI err, rx=");
+          ST7735_OutUHex2(MotorSPI_LastReply, ST7735_YELLOW);
+        }
+        break;
+
+      case UC1_DISPENSE_WAIT:
+        MotorSPI_Process(void); //DISPENSE
+        ChangeState(UC1_IDLE);
+        break;
+
+      default:
+        ChangeState(UC1_IDLE);
+        break;
+        
+    } 
   }
+}
 
-  while (1) {
-      __NOP();
+
+#elif DEBUG_MODE == 7
+//------------------------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------------------------------------
+//---------------------------------------------------MAIN---UC2---MACHINE-------------------------------------
+//------------------------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------------------------------------
+// UC2: SPI motor target with local communication diagnostics.
+// ST7735_InitR() initializes SPI1 and also arms Timer G0. UC2 does not use
+// the timer task, but it must acknowledge the interrupt so execution can
+// return to the SPI target main loop.
+void TIMG0_IRQHandler(void){
+  (void)TIMG0->CPU_INT.IIDX;
+}
+
+int main(void){
+  uint32_t lastRx = 0xFFFFFFFFu;
+  uint32_t lastRun = 0xFFFFFFFFu;
+  uint32_t lastBad = 0xFFFFFFFFu;
+  uint32_t lastBytes = 0xFFFFFFFFu;
+  uint8_t lastMotor = 0u;
+  uint8_t lastByte = 0xFFu;
+  uint8_t motor;
+
+  __disable_irq(); 
+  LaunchPad_Init();
+  Clock_Init_HFXT_40_80MHz(0);  // 0.005% accurate running off external crystal oscillator
+  // UC2's LCD is on SPI1; motor communication is on SPI0.
+  ST7735_InitR(INITR_BLACKTAB);
+  Motor_Init();
+  MotorSPI_TargetInit();
+  __enable_irq();
+
+  ST7735_FillScreen(ST7735_BLACK);
+  ST7735_SetCursor(0,0); ST7735_OutString("UC2 SPI target");
+  ST7735_SetCursor(0,2); ST7735_OutString("RX:   0");
+  ST7735_SetCursor(0,3); ST7735_OutString("RUN:  0");
+  ST7735_SetCursor(0,4); ST7735_OutString("BAD:  0");
+  ST7735_SetCursor(0,5); ST7735_OutString("Bytes:0");
+  ST7735_SetCursor(0,6); ST7735_OutString("Last: 00");
+  ST7735_SetCursor(0,8); ST7735_OutString("Motor: none");
+
+  while(1){
+    MotorSPI_Process();
+
+    if(lastRx != MotorSPI_RxCount){
+      lastRx = MotorSPI_RxCount;
+      ST7735_SetCursor(5,2); ST7735_OutUDec(lastRx);
+    }
+    if(lastRun != MotorSPI_RunCount){
+      lastRun = MotorSPI_RunCount;
+      ST7735_SetCursor(5,3); ST7735_OutUDec(lastRun);
+    }
+    if(lastBad != MotorSPI_BadPacketCount){
+      lastBad = MotorSPI_BadPacketCount;
+      ST7735_SetCursor(5,4); ST7735_OutUDec(lastBad);
+    }
+    if(lastBytes != MotorSPI_ByteCount){
+      lastBytes = MotorSPI_ByteCount;
+      ST7735_SetCursor(6,5); ST7735_OutUDec(lastBytes);
+    }
+    if(lastByte != MotorSPI_LastRxByte){
+      lastByte = MotorSPI_LastRxByte;
+      ST7735_SetCursor(6,6); ST7735_OutUHex2(lastByte, ST7735_YELLOW);
+    }
+    motor = Motor_Selected();
+    if((motor != MOTOR_NONE) && (motor != lastMotor)){
+      lastMotor = motor;
+      ST7735_SetCursor(7,8); ST7735_OutUDec(motor);
+      ST7735_OutString("   ");
+    }
   }
-
 }
 #endif
 
-// -------------------      SysTick_Handler    -------------------------------
-// Interrupt service routine
-// Executed every 12.5ns*(period)
-#if DEBUG_MODE == 2
-void SysTick_Handler(void){
-}
-#endif

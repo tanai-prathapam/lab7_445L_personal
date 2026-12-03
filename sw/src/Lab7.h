@@ -4,5 +4,7 @@
 // 3 = UC2 SPI motor target (slave, right)
 // 4 = Barcode/RFID Tester
 // 5 = Keypad w/ ISR + FIFO testing (master, left)
+// 6 = Final Project - Full UC1 Machine
+// 7 = Final Project - Full UC2 Machine
 
-#define DEBUG_MODE 5
+#define DEBUG_MODE 6

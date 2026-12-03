@@ -1,6 +1,11 @@
 #ifndef SLAVE_SD_FILES_H
 #define SLAVE_SD_FILES_H
 
+#define ALEENA "600861 9008057966"
+#define JONATHAN "600861 9008014108"
+#define EGAN "600861 9008118271"
+#define TANAI "600861 9008019065"
+
 #include "ff.h"
 
 // Mount after initializing SPI1. Use from the slave foreground only.
@@ -21,5 +26,8 @@ FRESULT SD_Write(const char *filename, const void *data, UINT length,
 // Check the result and byte count before treating the record as saved.
 FRESULT SlaveSd_Append(const char *filename, const void *data, UINT length,
                        UINT *bytesWritten);
+
+int IsFirstTimeID(char ID);
+int StoreID(char barcode);
 
 #endif

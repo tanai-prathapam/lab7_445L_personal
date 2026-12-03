@@ -254,7 +254,7 @@ void MotorSPI_Process(void){
 
   if(MotorProtocol_DecodeSelect(packet, MOTOR_PROTOCOL_SIZE, &motorNumber)){
     // Motor_Select inhibits the old output before changing decoder address.
-    if(Motor_Select(motorNumber) && Motor_RunFor(motorNumber, 1000)){
+    if(Motor_Select(motorNumber) && Motor_RunFor(motorNumber, 500)){
       MotorSPI_RunCount++;
       reply = motorNumber;
     }else{
