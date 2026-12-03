@@ -7,4 +7,4 @@
 // 6 = Final Project - Full UC1 Machine
 // 7 = Final Project - Full UC2 Machine
 
-#define DEBUG_MODE 7
+#define DEBUG_MODE 6
