@@ -162,7 +162,10 @@ uint16_t MatrixKeypad_Bitmap(void){
 
              // negative logic. Low means pressed
             if((level & GPIOInputs[row].bitMask) == 0) {
-                bitmap |= (uint16_t)(1 << ((4 * col) + row));
+                // On this PCB the driven scan index maps to the keypad's
+                // displayed row, and the sensed index maps to its displayed
+                // column. Store the result in KeyMap's row-major order.
+                bitmap |= (uint16_t)(1u << ((4 * col) + row));
             }
         }
     }

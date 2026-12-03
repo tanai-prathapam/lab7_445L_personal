@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define MOTOR_FIRST 1u
-#define MOTOR_LAST  12u
+#define MOTOR_LAST  9u
 #define MOTOR_NONE  0xFFu
 
 extern uint8_t selectedMotor;
@@ -14,7 +14,7 @@ extern uint8_t motorRunning;
 // JP_Motor1..JP_Motor4 must each connect center pin 2 to decoder pin 3.
 void Motor_Init(void);
 
-// Select software motor 1..12 while the decoder is inhibited.
+// Select software motor 1..9 while the decoder is inhibited.
 // Returns 1 on success; invalid values leave every motor off and return 0.
 int Motor_Select(uint8_t motorNumber);
 

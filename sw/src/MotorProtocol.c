@@ -6,24 +6,22 @@ static uint8_t MotorProtocol_Checksum(uint8_t command, uint8_t motorNumber){
 
 int MotorProtocol_RowFromKey(char key, uint8_t *row){
   if(row == 0) return 0;
-  if((key >= 'a') && (key <= 'd')) key = (char)(key - ('a' - 'A'));
-  if((key < 'A') || (key > 'D')) return 0;
+  if((key >= 'a') && (key <= 'c')) key = (char)(key - ('a' - 'A'));
+  if((key < 'A') || (key > 'C')) return 0;
   *row = (uint8_t)(key - 'A');
   return 1;
 }
 
-int MotorProtocol_ColumnFromKey(char key, uint8_t *column){
-  if(column == 0) return 0;
-  if((key < '1') || (key > '9')) return 0;
-  *column = (uint8_t)((key - '1') % 3);
-  return 1;
-}
-
-int MotorProtocol_NumberFromRowColumn(uint8_t row, uint8_t column,
+int MotorProtocol_NumberFromSelection(uint8_t row, char key,
                                       uint8_t *motorNumber){
+  uint8_t keyRow;
+
   if(motorNumber == 0) return 0;
-  if((row >= 4u) || (column >= 3u)) return 0;
-  *motorNumber = (uint8_t)((row * 3u) + column + 1u);
+  if(row >= 3u) return 0;
+  if((key < '1') || (key > '9')) return 0;
+  keyRow = (uint8_t)((key - '1') / 3);
+  if(keyRow != row) return 0;
+  *motorNumber = (uint8_t)(key - '0');
   return 1;
 }
 

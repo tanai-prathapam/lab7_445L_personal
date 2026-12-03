@@ -6,13 +6,12 @@
 #define MOTOR_PROTOCOL_SELECT 0xA5u
 #define MOTOR_PROTOCOL_SIZE   3u
 #define MOTOR_PROTOCOL_FIRST  1u
-#define MOTOR_PROTOCOL_LAST   12u
+#define MOTOR_PROTOCOL_LAST   9u
 
-// A-D select one of four motor rows. Numeric keypad keys select one of
-// three physical columns: 1/4/7, 2/5/8, or 3/6/9.
+// Strict nine-motor keypad mapping:
+// A followed by 1/2/3, B followed by 4/5/6, or C followed by 7/8/9.
 int MotorProtocol_RowFromKey(char key, uint8_t *row);
-int MotorProtocol_ColumnFromKey(char key, uint8_t *column);
-int MotorProtocol_NumberFromRowColumn(uint8_t row, uint8_t column,
+int MotorProtocol_NumberFromSelection(uint8_t row, char key,
                                       uint8_t *motorNumber);
 
 // Build and validate a complete motor-select command for the SPI link.

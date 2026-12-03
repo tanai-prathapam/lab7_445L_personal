@@ -10,7 +10,7 @@ typedef enum {
   MOTOR_SPI_ROW_SELECTED = 3
 } MotorSPI_Result;
 
-// UC1 controller interface. A-D selects a row; a numeric key selects a column.
+// UC1 controller interface. Valid pairs are A1-A3, B4-B6, and C7-C9.
 void MotorSPI_ControllerInit(void);
 MotorSPI_Result MotorSPI_HandleKey(char key, uint8_t *motorNumber);
 
@@ -21,5 +21,7 @@ void MotorSPI_Process(void);
 extern volatile uint32_t MotorSPI_RxCount;
 extern volatile uint32_t MotorSPI_BadPacketCount;
 extern volatile uint32_t MotorSPI_RunCount;
+extern volatile uint32_t MotorSPI_ByteCount;
+extern volatile uint8_t MotorSPI_LastRxByte;
 
 #endif

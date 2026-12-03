@@ -5,6 +5,7 @@
 #include "MotorProtocol.h"
 #include "Motor.h"
 #include "../inc/Clock.h"
+#include "../inc/LaunchPad.h"
 
 #define MOTOR_SPI_TIMEOUT       800000u
 #define MOTOR_SPI_REPLY_DELAY    80000u
@@ -20,6 +21,8 @@ static uint8_t selectedRow = 0xFFu;
 volatile uint32_t MotorSPI_RxCount;
 volatile uint32_t MotorSPI_BadPacketCount;
 volatile uint32_t MotorSPI_RunCount;
+volatile uint32_t MotorSPI_ByteCount;
+volatile uint8_t MotorSPI_LastRxByte;
 
 static const DL_SPI_ClockConfig motorSPIClockConfig = {
   .clockSel = DL_SPI_CLOCK_BUSCLK,
@@ -32,61 +35,57 @@ static void MotorSPI_PowerInit(void){
   Clock_Delay(32u);
 }
 
+// UC1 bit-bangs SPI mode 0 (CPOL=0, CPHA=0, MSB first) on GPIO.
+// The PCB crosses the data nets relative to what SPI0 supports:
+//   uC1 PA14 (SPI0_PICO pin) <-> uC2 PA4  (SPI0_POCI-only pin)
+//   uC1 PA10 (SPI0_POCI pin) <-> uC2 PA9  (SPI0_PICO-only pin)
+// so UC1 drives MOSI on PA10 and samples MISO on PA14 as plain GPIO, while
+// UC2 uses SPI0 hardware on PA2 (CS), PA11 (SCLK), PA9 (PICO), PA4 (POCI).
+#define MOTOR_CS_PIN    (1u << 2)
+#define MOTOR_SCK_PIN   (1u << 12)
+#define MOTOR_MOSI_PIN  (1u << 10)
+#define MOTOR_MISO_PIN  (1u << 14)
+#define MOTOR_SPI_HALF_BIT_DELAY 40u
+
 void MotorSPI_ControllerInit(void){
-  static const DL_SPI_Config config = {
-    .mode = DL_SPI_MODE_CONTROLLER,
-    .frameFormat = DL_SPI_FRAME_FORMAT_MOTO4_POL0_PHA0,
-    .parity = DL_SPI_PARITY_NONE,
-    .dataSize = DL_SPI_DATA_SIZE_8,
-    .bitOrder = DL_SPI_BIT_ORDER_MSB_FIRST,
-    .chipSelectPin = DL_SPI_CHIP_SELECT_0
-  };
+  IOMUX->SECCFG.PINCM[PA2INDEX]  = (uint32_t) 0x00000081; // CS output
+  IOMUX->SECCFG.PINCM[PA12INDEX] = (uint32_t) 0x00000081; // SCK output
+  IOMUX->SECCFG.PINCM[PA10INDEX] = (uint32_t) 0x00000081; // MOSI output
+  IOMUX->SECCFG.PINCM[PA14INDEX] = (uint32_t) 0x00060081; // MISO in, pull-down
 
-  MotorSPI_PowerInit();
-
-  // UC1 PCB routing: PA2=CS0, PA12=SCLK, PA14=PICO, PA10=POCI.
-  DL_GPIO_initPeripheralOutputFunction(IOMUX_PINCM7,
-                                        IOMUX_PINCM7_PF_SPI0_CS0);
-  DL_GPIO_initPeripheralOutputFunction(IOMUX_PINCM34,
-                                        IOMUX_PINCM34_PF_SPI0_SCLK);
-  DL_GPIO_initPeripheralOutputFunction(IOMUX_PINCM36,
-                                        IOMUX_PINCM36_PF_SPI0_PICO);
-  DL_GPIO_initPeripheralInputFunction(IOMUX_PINCM21,
-                                       IOMUX_PINCM21_PF_SPI0_POCI);
-
-  DL_SPI_setClockConfig(SPI0, &motorSPIClockConfig);
-  DL_SPI_init(SPI0, &config);
-  // BUSCLK is 40 MHz: 40 MHz / (2 * (19 + 1)) = 1 MHz SPI clock.
-  DL_SPI_setBitRateSerialClockDivider(SPI0, 19u);
-  DL_SPI_setFIFOThreshold(SPI0, DL_SPI_RX_FIFO_LEVEL_ONE_FRAME,
-                          DL_SPI_TX_FIFO_LEVEL_EMPTY);
-  DL_SPI_enable(SPI0);
+  GPIOA->DOUTSET31_0 = MOTOR_CS_PIN;                      // CS idle high
+  GPIOA->DOUTCLR31_0 = MOTOR_SCK_PIN | MOTOR_MOSI_PIN;    // SCK idle low
+  GPIOA->DOESET31_0  = MOTOR_CS_PIN | MOTOR_SCK_PIN | MOTOR_MOSI_PIN;
   selectedRow = 0xFFu;
+}
+
+static uint8_t MotorSPI_ExchangeByte(uint8_t out){
+  uint8_t in = 0u;
+  int bit;
+
+  for(bit = 7; bit >= 0; bit--){
+    if(out & (1u << bit)) GPIOA->DOUTSET31_0 = MOTOR_MOSI_PIN;
+    else                  GPIOA->DOUTCLR31_0 = MOTOR_MOSI_PIN;
+    Clock_Delay(MOTOR_SPI_HALF_BIT_DELAY);
+    GPIOA->DOUTSET31_0 = MOTOR_SCK_PIN;                   // target samples
+    Clock_Delay(MOTOR_SPI_HALF_BIT_DELAY);
+    in = (uint8_t)((in << 1) | ((GPIOA->DIN31_0 & MOTOR_MISO_PIN) ? 1u : 0u));
+    GPIOA->DOUTCLR31_0 = MOTOR_SCK_PIN;
+  }
+  return in;
 }
 
 static int MotorSPI_Transfer(const uint8_t *tx, uint8_t *rx,
                              uint32_t length){
-  uint32_t timeout = MOTOR_SPI_TIMEOUT;
   uint32_t index;
 
-  while(DL_SPI_isBusy(SPI0) && timeout) timeout--;
-  if(timeout == 0u) return 0;
-
-  while(!DL_SPI_isRXFIFOEmpty(SPI0)){
-    (void)DL_SPI_receiveData8(SPI0);
-  }
-  if(DL_SPI_fillTXFIFO8(SPI0, tx, length) != length) return 0;
-
-  timeout = MOTOR_SPI_TIMEOUT;
-  while(DL_SPI_isBusy(SPI0) && timeout) timeout--;
-  if(timeout == 0u) return 0;
-
+  GPIOA->DOUTCLR31_0 = MOTOR_CS_PIN;
+  Clock_Delay(MOTOR_SPI_HALF_BIT_DELAY);
   for(index = 0u; index < length; index++){
-    timeout = MOTOR_SPI_TIMEOUT;
-    while(DL_SPI_isRXFIFOEmpty(SPI0) && timeout) timeout--;
-    if(timeout == 0u) return 0;
-    rx[index] = DL_SPI_receiveData8(SPI0);
+    rx[index] = MotorSPI_ExchangeByte(tx[index]);
   }
+  Clock_Delay(MOTOR_SPI_HALF_BIT_DELAY);
+  GPIOA->DOUTSET31_0 = MOTOR_CS_PIN;
   return 1;
 }
 
@@ -107,15 +106,12 @@ static int MotorSPI_SendSelect(const uint8_t *packet, uint8_t motorNumber){
 MotorSPI_Result MotorSPI_HandleKey(char key, uint8_t *motorNumber){
   uint8_t packet[MOTOR_PROTOCOL_SIZE];
   uint8_t row;
-  uint8_t column;
 
   if(MotorProtocol_RowFromKey(key, &row)){
     selectedRow = row;
     return MOTOR_SPI_ROW_SELECTED;
   }
-  if(!MotorProtocol_ColumnFromKey(key, &column)) return MOTOR_SPI_INVALID_KEY;
-  if(selectedRow >= 4u) return MOTOR_SPI_INVALID_KEY;
-  if(!MotorProtocol_NumberFromRowColumn(selectedRow, column, motorNumber)){
+  if(!MotorProtocol_NumberFromSelection(selectedRow, key, motorNumber)){
     return MOTOR_SPI_INVALID_KEY;
   }
   if(!MotorProtocol_EncodeSelect(*motorNumber, packet)){
@@ -137,18 +133,22 @@ void MotorSPI_TargetInit(void){
 
   MotorSPI_PowerInit();
 
-  // UC2 PCB routing: PA2=CS0, PA11=SCLK, PA4=POCI, PA9=PICO.
+  // UC2 PCB routing: PA2=CS0, PA11=SCLK, PA9=PICO (input), PA4=POCI (output).
+  // PA4 only supports POCI and PA9 only supports PICO on this device.
   DL_GPIO_initPeripheralInputFunction(IOMUX_PINCM7,
                                        IOMUX_PINCM7_PF_SPI0_CS0);
   DL_GPIO_initPeripheralInputFunction(IOMUX_PINCM22,
                                        IOMUX_PINCM22_PF_SPI0_SCLK);
-  DL_GPIO_initPeripheralInputFunction(IOMUX_PINCM9,
-                                       IOMUX_PINCM9_PF_SPI0_POCI);
-  DL_GPIO_initPeripheralOutputFunction(IOMUX_PINCM20,
-                                        IOMUX_PINCM20_PF_SPI0_PICO);
+  DL_GPIO_initPeripheralInputFunction(IOMUX_PINCM20,
+                                       IOMUX_PINCM20_PF_SPI0_PICO);
+  DL_GPIO_initPeripheralOutputFunction(IOMUX_PINCM9,
+                                        IOMUX_PINCM9_PF_SPI0_POCI);
 
   DL_SPI_setClockConfig(SPI0, &motorSPIClockConfig);
   DL_SPI_init(SPI0, &config);
+  // Reset the peripheral's serial framing whenever CS returns inactive.
+  // TI's peripheral-mode examples require this to keep transactions aligned.
+  DL_SPI_enablePeripheralAlignDataOnChipSelect(SPI0);
   DL_SPI_setFIFOThreshold(SPI0, DL_SPI_RX_FIFO_LEVEL_ONE_FRAME,
                           DL_SPI_TX_FIFO_LEVEL_EMPTY);
 
@@ -157,6 +157,8 @@ void MotorSPI_TargetInit(void){
   MotorSPI_RxCount = 0u;
   MotorSPI_BadPacketCount = 0u;
   MotorSPI_RunCount = 0u;
+  MotorSPI_ByteCount = 0u;
+  MotorSPI_LastRxByte = 0u;
 
   DL_SPI_enableInterrupt(SPI0, DL_SPI_INTERRUPT_RX |
                                 DL_SPI_INTERRUPT_RX_OVERFLOW);
@@ -172,6 +174,8 @@ void SPI0_IRQHandler(void){
     case DL_SPI_IIDX_RX:
       while(!DL_SPI_isRXFIFOEmpty(SPI0)){
         data = DL_SPI_receiveData8(SPI0);
+        MotorSPI_LastRxByte = data;
+        MotorSPI_ByteCount++;
 
         // The one-byte query only clocks UC2's queued result back to UC1.
         if((rxLength == 0u) && (data == MOTOR_SPI_QUERY)) continue;

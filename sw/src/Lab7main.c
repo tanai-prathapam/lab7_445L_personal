@@ -53,17 +53,70 @@ int main(void){
   }
 }
 #elif DEBUG_MODE == 3
-// UC2: SPI motor target. UC1 owns the user-facing bottom LCD.
+// UC2: SPI motor target with local communication diagnostics.
+// ST7735_InitR() initializes SPI1 and also arms Timer G0. UC2 does not use
+// the timer task, but it must acknowledge the interrupt so execution can
+// return to the SPI target main loop.
+void TIMG0_IRQHandler(void){
+  (void)TIMG0->CPU_INT.IIDX;
+}
+
 int main(void){
+  uint32_t lastRx = 0xFFFFFFFFu;
+  uint32_t lastRun = 0xFFFFFFFFu;
+  uint32_t lastBad = 0xFFFFFFFFu;
+  uint32_t lastBytes = 0xFFFFFFFFu;
+  uint8_t lastMotor = 0u;
+  uint8_t lastByte = 0xFFu;
+  uint8_t motor;
+
   __disable_irq(); 
   LaunchPad_Init();
   Clock_Init_HFXT_40_80MHz(0);  // 0.005% accurate running off external crystal oscillator
+  // UC2's LCD is on SPI1; motor communication is on SPI0.
+  ST7735_InitR(INITR_BLACKTAB);
   Motor_Init();
   MotorSPI_TargetInit();
   __enable_irq();
 
+  ST7735_FillScreen(ST7735_BLACK);
+  ST7735_SetCursor(0,0); ST7735_OutString("UC2 SPI target");
+  ST7735_SetCursor(0,2); ST7735_OutString("RX:   0");
+  ST7735_SetCursor(0,3); ST7735_OutString("RUN:  0");
+  ST7735_SetCursor(0,4); ST7735_OutString("BAD:  0");
+  ST7735_SetCursor(0,5); ST7735_OutString("Bytes:0");
+  ST7735_SetCursor(0,6); ST7735_OutString("Last: 00");
+  ST7735_SetCursor(0,8); ST7735_OutString("Motor: none");
+
   while(1){
     MotorSPI_Process();
+
+    if(lastRx != MotorSPI_RxCount){
+      lastRx = MotorSPI_RxCount;
+      ST7735_SetCursor(5,2); ST7735_OutUDec(lastRx);
+    }
+    if(lastRun != MotorSPI_RunCount){
+      lastRun = MotorSPI_RunCount;
+      ST7735_SetCursor(5,3); ST7735_OutUDec(lastRun);
+    }
+    if(lastBad != MotorSPI_BadPacketCount){
+      lastBad = MotorSPI_BadPacketCount;
+      ST7735_SetCursor(5,4); ST7735_OutUDec(lastBad);
+    }
+    if(lastBytes != MotorSPI_ByteCount){
+      lastBytes = MotorSPI_ByteCount;
+      ST7735_SetCursor(6,5); ST7735_OutUDec(lastBytes);
+    }
+    if(lastByte != MotorSPI_LastRxByte){
+      lastByte = MotorSPI_LastRxByte;
+      ST7735_SetCursor(6,6); ST7735_OutUHex2(lastByte, ST7735_YELLOW);
+    }
+    motor = Motor_Selected();
+    if((motor != MOTOR_NONE) && (motor != lastMotor)){
+      lastMotor = motor;
+      ST7735_SetCursor(7,8); ST7735_OutUDec(motor);
+      ST7735_OutString("   ");
+    }
   }
 }
 #elif DEBUG_MODE == 4
@@ -135,8 +188,6 @@ int main(void) {
 
   ST7735_FillScreen(ST7735_BLACK);
   ST7735_SetCursor(0,0); ST7735_OutString("Mode 5: ISR + FIFO");
-  ST7735_SetCursor(0,10); ST7735_OutString("Count:");
-  ST7735_SetCursor(0,11); ST7735_OutString("Last:");
 
   while(1) {
 
@@ -162,11 +213,11 @@ int main(void) {
     }
 
     // ISR's view
-    ST7735_SetCursor(0,12); ST7735_OutString("ISR map:");
-    ST7735_SetCursor(9,12); ST7735_OutUHex2(Debug_IsrBitmap, ST7735_YELLOW);
+    ST7735_SetCursor(0,10); ST7735_OutString("ISR map:");
+    ST7735_SetCursor(9,10); ST7735_OutUHex2(Debug_IsrBitmap, ST7735_YELLOW);
 
-    ST7735_SetCursor(0,13); ST7735_OutString("ISR key:");
-    ST7735_SetCursor(9,13); ST7735_OutChar(Debug_IsrKey ? Debug_IsrKey : '-');
+    ST7735_SetCursor(0,11); ST7735_OutString("ISR key:");
+    ST7735_SetCursor(9,11); ST7735_OutChar(Debug_IsrKey ? Debug_IsrKey : '-');
     ST7735_OutChar(' ');
     ST7735_OutUDec(Debug_IsrKeysDown);
 
@@ -178,10 +229,10 @@ int main(void) {
       ST7735_SetCursor(9,10); ST7735_OutUDec(count);
       ST7735_SetCursor(9,11); ST7735_OutChar(c);
 
-      // A-D chooses a row; a numeric key chooses one of three columns.
+      // Strict pairs: A1-A3, B4-B6, and C7-C9.
       sendResult = MotorSPI_HandleKey(c, &motorNumber);
-      ST7735_SetCursor(0,14); ST7735_OutString("                     ");
-      ST7735_SetCursor(0,14);
+      ST7735_SetCursor(0,12); ST7735_OutString("                     ");
+      ST7735_SetCursor(0,12);
       if(sendResult == MOTOR_SPI_SENT){
         ST7735_OutString("Motor accepted: ");
         ST7735_OutUDec(motorNumber);
