@@ -26,5 +26,6 @@ extern volatile uint32_t MotorSPI_RunCount;
 extern volatile uint32_t MotorSPI_ByteCount;
 extern volatile uint8_t MotorSPI_LastRxByte;
 extern volatile uint8_t MotorSPI_LastReply;
+extern volatile uint32_t MotorSPI_StaleCount;
 
 #endif

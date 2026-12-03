@@ -20,5 +20,6 @@ int IsAdminID(const char *barcode);       // 1 = admin card
 int IsFirstTimeID(const char *barcode);   // 1 = not yet used
 int StoreID(const char *barcode);         // 1 = stored, 0 = full/invalid
 void IdStore_Clear(void);                 // admin reset
+unsigned long IdStore_Count(void);        // number of stored IDs
 
 #endif

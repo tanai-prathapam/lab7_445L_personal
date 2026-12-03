@@ -13,7 +13,8 @@
 #define MOTOR_SPI_REPLY_DELAY   200000u
 // UC2 replies only after its motor run, so the poll window must
 // exceed that (each try is ~MOTOR_SPI_REPLY_DELAY cycles plus a transfer).
-#define MOTOR_SPI_QUERY_TRIES      600u   // ~1.5 s window
+#define MOTOR_SPI_QUERY_TRIES     1200u   // ~3 s window (UC2 redraws its LCD, then runs)
+#define MOTOR_SPI_DRAIN_MAX          8u   // > SPI TX FIFO depth
 // Dispense run time. The old "300" ran ~750 ms real time at the slow clock.
 #define MOTOR_SPI_RUN_MS           750u
 #define MOTOR_SPI_QUERY           0x5Au
@@ -31,6 +32,7 @@ volatile uint32_t MotorSPI_RunCount;
 volatile uint32_t MotorSPI_ByteCount;
 volatile uint8_t MotorSPI_LastRxByte;
 volatile uint8_t MotorSPI_LastReply; // UC1: last reply byte seen from UC2
+volatile uint32_t MotorSPI_StaleCount; // UC1: late replies drained/skipped
 
 static const DL_SPI_ClockConfig motorSPIClockConfig = {
   .clockSel = DL_SPI_CLOCK_BUSCLK,
@@ -103,18 +105,35 @@ static int MotorSPI_SendSelect(const uint8_t *packet, uint8_t motorNumber){
   uint8_t reply = 0u;
   uint32_t attempt;
 
+  // Drain stale replies first. If an earlier reply arrived after UC1 gave
+  // up, it is still sitting in UC2's SPI TX FIFO and would otherwise be read
+  // as the answer to THIS command (every later command then reads the
+  // previous one's motor number: "error rx=7", "rx=8", ...).
+  for(attempt = 0u; attempt < MOTOR_SPI_DRAIN_MAX; attempt++){
+    if(!MotorSPI_Transfer(&query, &reply, 1u)) return 0;
+    if(reply == 0u) break;             // FIFO empty: in sync
+    MotorSPI_StaleCount++;
+  }
+
   if(!MotorSPI_Transfer(packet, ignored, MOTOR_PROTOCOL_SIZE)) return 0;
 
   // UC2 only answers from its main loop, which also redraws its LCD, so the
   // latency is not bounded by a fixed delay. Poll: an unanswered query reads
   // back 0x00 (empty TX FIFO / idle line); UC2's real reply is the motor
-  // number, or 0xFF on error.
+  // number, or 0xFF on error. Any other value is a late reply to an older
+  // command (e.g. UC2 was still busy when this one arrived): skip it.
+  reply = 0u;
   for(attempt = 0u; attempt < MOTOR_SPI_QUERY_TRIES; attempt++){
     Clock_Delay(MOTOR_SPI_REPLY_DELAY);
     if(!MotorSPI_Transfer(&query, &reply, 1u)) return 0;
-    if(reply != 0u) break;
+    if((reply == motorNumber) || (reply == MOTOR_SPI_REPLY_ERROR)) break;
+    if(reply != 0u){
+      MotorSPI_StaleCount++;
+      MotorSPI_LastReply = reply;      // visible if we end up timing out
+      reply = 0u;
+    }
   }
-  MotorSPI_LastReply = reply;
+  if(reply != 0u) MotorSPI_LastReply = reply;
   return reply == motorNumber;
 }
 

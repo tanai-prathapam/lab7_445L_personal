@@ -30,7 +30,7 @@ uint8_t motorRunning;
 // Software motor number (1..9) -> MC14514 address (hardware motor output).
 // Index 0 is unused. Software motor 7 drives hardware motor 10.
 static const uint8_t Motor_HardwareAddress[MOTOR_LAST + 1u] = {
-    0, 1, 2, 3, 4, 5, 6, 10, 8, 9
+    0, 1, 11, 3, 4, 5, 6, 10, 8, 9
 };
 
 static uint32_t Motor_AddressPins(uint8_t address){
@@ -96,6 +96,12 @@ int Motor_RunFor(uint8_t motorNumber, uint32_t milliseconds){
     Clock_Delay1ms(milliseconds);
     Motor_Stop();
     return 1;
+}
+
+// Decoder output / board connector (M1..M12) used for a software motor.
+uint8_t Motor_HardwareOutput(uint8_t motorNumber){
+    if((motorNumber < MOTOR_FIRST) || (motorNumber > MOTOR_LAST)) return 0;
+    return Motor_HardwareAddress[motorNumber];
 }
 
 uint8_t Motor_Selected(void){

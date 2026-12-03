@@ -34,3 +34,7 @@ int StoreID(const char *barcode){
 void IdStore_Clear(void){
   idCount = 0u;
 }
+
+unsigned long IdStore_Count(void){
+  return idCount;
+}

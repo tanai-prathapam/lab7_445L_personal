@@ -379,18 +379,19 @@ int main(void) {
 //------------------------------------------------------------------------------------------------------------
 
 typedef enum {
-  UC1_ADMIN,          // State 0 - admin card scanned: clear used-ID list
+  UC1_ADMIN,          // State 0 - admin menu: * run a motor, # delete IDs, D exit
   UC1_IDLE,           // State 1 - waiting for a barcode scan
   UC1_CHECK_ID,       // State 2 - admin / format / already-used checks
   UC1_REJECT,         // State 3 - invalid or already-used ID
   UC1_KEYPAD_INPUT,   // State 4 - row letter then column digit
   UC1_DISPENSE_WAIT,  // State 5 - SPI command sent, UC2 dispensing
-  UC1_DONE            // State 6 - dispense confirmed, ID stored
+  UC1_DONE,           // State 6 - dispense confirmed, ID stored
+  UC1_ADMIN_MOTOR     // State 7 - admin picks any motor 1-9 (no ID stored)
 } UC1_State;
 
 #define UC1_KEYPAD_TIMEOUT_MS 30000u   // abandon a session after 30 s idle
 #define UC1_REJECT_MS          2000u
-#define UC1_ADMIN_MS           2000u
+#define UC1_ADMIN_TIMEOUT_MS  30000u   // leave admin mode after 30 s idle
 #define UC1_DONE_MS            2000u
 #define UC1_BADSCAN_MS         1500u   // "scan again" hint on the idle screen
 
@@ -398,7 +399,7 @@ typedef enum {
 // 1 = in IDLE, keypad keys inject a scan instead of using the UART:
 //   '*' = brand-new unseen ID (counter increments each press)
 //   '#' = re-send the last ID (should hit "Already scanned!")
-//   'D' = admin ID (enters admin state, clears stored IDs)
+//   'D' = admin ID (enters the admin menu)
 // 0 = use the real scanner.
 #define UC1_FAKE_SCANNER 0
 
@@ -428,6 +429,7 @@ static uint8_t selRow = 0xFFu;          // UC1 copy of the selected row (0..2)
 static char pendingKey;                 // column key that starts a dispense
 static uint8_t motorNumber;             // item being dispensed
 static uint8_t idStored;                // 1 = StoreID succeeded in UC1_DONE
+static uint8_t adminDispense;           // 1 = current dispense came from admin
 
 #if UC1_SCAN_DEBUG
 // Scanner debug counters (defined in BarcodeReader.c)
@@ -588,6 +590,11 @@ static void ShowRowHint(void){
   }
 }
 
+static void ShowIdCount(void){
+  ST7735_SetCursor(0,7); ST7735_OutString("IDs stored:      ");
+  ST7735_SetCursor(12,7); ST7735_OutUDec((uint32_t)IdStore_Count());
+}
+
 static void ChangeState(UC1_State next){
   state = next;
   stateEnteredMs = Uc1Ms;
@@ -596,11 +603,23 @@ static void ChangeState(UC1_State next){
 
   switch(state){
     case UC1_ADMIN:
-      // TODO: restock. For now an admin scan clears used IDs so tests can repeat.
-      IdStore_Clear();
+      MotorSPI_ResetSelection();
+      MatrixKeypad_Flush();
       ST7735_OutString("ADMIN MODE");
-      ST7735_SetCursor(0,2); ST7735_OutString(barcode);
-      ST7735_SetCursor(0,4); ST7735_OutString("Used IDs cleared");
+      ST7735_SetCursor(0,2); ST7735_OutString("*  run any motor");
+      ST7735_SetCursor(0,3); ST7735_OutString("#  delete all IDs");
+      ST7735_SetCursor(0,4); ST7735_OutString("D  exit");
+      ShowIdCount();
+      break;
+    case UC1_ADMIN_MOTOR:
+      MotorSPI_ResetSelection();
+      MatrixKeypad_Flush();
+      selRow = 0xFFu;
+      ST7735_OutString("ADMIN: run motor");
+      ST7735_SetCursor(0,2); ST7735_OutString("Press A/B/C, then");
+      ST7735_SetCursor(0,3); ST7735_OutString("item # (no ID used)");
+      ST7735_SetCursor(0,4); ST7735_OutString("D  back to menu");
+      ShowRowHint();
       break;
     case UC1_IDLE:
       MotorSPI_ResetSelection();
@@ -629,6 +648,7 @@ static void ChangeState(UC1_State next){
       ShowRowHint();
       break;
     case UC1_DISPENSE_WAIT:
+      if(adminDispense) ST7735_OutString("ADMIN: ");
       ST7735_OutString("Dispensing item ");
       ST7735_OutUDec(motorNumber);
       ST7735_SetCursor(0,2); ST7735_OutString("Please wait...");
@@ -683,9 +703,52 @@ int main(void) {
   while(1) {
     switch(state) {
       case UC1_ADMIN:
-        if((Uc1Ms - stateEnteredMs) >= UC1_ADMIN_MS){
+        if((Uc1Ms - lastActivity) > UC1_ADMIN_TIMEOUT_MS){
+          FlushBarcode();
+          ChangeState(UC1_IDLE);      // admin walked away
+          break;
+        }
+        if(!MatrixKeypad_Get(&key)) break;
+        lastActivity = Uc1Ms;
+        if(key == '*'){
+          ChangeState(UC1_ADMIN_MOTOR);
+        }else if(key == '#'){
+          IdStore_Clear();            // every student may dispense again
+          ShowIdCount();
+          ShowNote("All IDs deleted");
+        }else if(key == 'D'){
           FlushBarcode();
           ChangeState(UC1_IDLE);
+        }else{
+          ShowNote("Use *, # or D");
+        }
+        break;
+
+      case UC1_ADMIN_MOTOR:
+        if((Uc1Ms - lastActivity) > UC1_ADMIN_TIMEOUT_MS){
+          FlushBarcode();
+          ChangeState(UC1_IDLE);
+          break;
+        }
+        if(!MatrixKeypad_Get(&key)) break;
+        lastActivity = Uc1Ms;
+        if(key == 'D'){
+          ChangeState(UC1_ADMIN);
+        }else if(MotorProtocol_RowFromKey(key, &row)){
+          (void)MotorSPI_HandleKey(key, &num);   // records the row in MotorSPI
+          selRow = row;
+          ShowRowHint();
+          ShowNote("");
+        }else if((selRow < 3u) &&
+                 MotorProtocol_NumberFromSelection(selRow, key, &num)){
+          pendingKey = key;
+          motorNumber = num;
+          adminDispense = 1;
+          ChangeState(UC1_DISPENSE_WAIT);
+        }else if(selRow < 3u){
+          ShowNote("Not in that row");
+        }else{
+          ShowNote("Pick row A/B/C first");
         }
         break;
 
@@ -733,6 +796,7 @@ int main(void) {
       case UC1_CHECK_ID:
         // Admin first, so admin cards are never "already scanned".
         if(IsAdminID(barcode)){
+          lastActivity = Uc1Ms;
           ChangeState(UC1_ADMIN);
         }else if(!IsValidIDFormat(barcode)){
           rejectMsg = "Invalid ID";
@@ -771,6 +835,7 @@ int main(void) {
                  MotorProtocol_NumberFromSelection(selRow, key, &num)){
           pendingKey = key;
           motorNumber = num;
+          adminDispense = 0;
           ChangeState(UC1_DISPENSE_WAIT);   // screen says "Dispensing" first
         }else if(selRow < 3u){
           ShowNote("Not in that row");
@@ -782,7 +847,18 @@ int main(void) {
       case UC1_DISPENSE_WAIT:
         // Blocks until UC2 replies (it answers after the motor run).
         sendResult = MotorSPI_HandleKey(pendingKey, &num);
-        if(sendResult == MOTOR_SPI_SENT){
+        if(adminDispense){
+          adminDispense = 0;
+          lastActivity = Uc1Ms;
+          ChangeState(UC1_ADMIN_MOTOR);    // stay in admin; no ID stored
+          if(sendResult == MOTOR_SPI_SENT){
+            ST7735_SetCursor(0,12); ST7735_OutString("Ran motor ");
+            ST7735_OutUDec(motorNumber);
+          }else{
+            ST7735_SetCursor(0,12); ST7735_OutString("Motor error rx=");
+            ST7735_OutUHex2(MotorSPI_LastReply, ST7735_YELLOW);
+          }
+        }else if(sendResult == MOTOR_SPI_SENT){
           idStored = (uint8_t)StoreID(currentId);   // now "already scanned"
           ChangeState(UC1_DONE);
         }else{
@@ -850,6 +926,9 @@ static void UC2_ChangeState(UC2_State next){
       // TODO Audio: success jingle
       ST7735_OutString("Dispensed motor ");
       ST7735_OutUDec(Motor_Selected());
+      // Which decoder output / connector was driven (motor 2 -> M11, 7 -> M10)
+      ST7735_SetCursor(0,1); ST7735_OutString("on connector M");
+      ST7735_OutUDec(Motor_HardwareOutput(Motor_Selected()));
       break;
     case UC2_FAULT:
       // TODO Audio: error buzz

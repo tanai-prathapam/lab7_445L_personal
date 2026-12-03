@@ -29,6 +29,8 @@ void Motor_Stop(void);
 int Motor_RunFor(uint8_t motorNumber, uint32_t milliseconds);
 
 uint8_t Motor_Selected(void);
+// Decoder output / board connector (M1..M12) driven for motor 1..9; 0 if invalid.
+uint8_t Motor_HardwareOutput(uint8_t motorNumber);
 int Motor_IsRunning(void);
 
 #endif
