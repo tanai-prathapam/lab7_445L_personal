@@ -8,10 +8,14 @@
 #include "../inc/LaunchPad.h"
 
 #define MOTOR_SPI_TIMEOUT       800000u
-#define MOTOR_SPI_REPLY_DELAY    80000u
-// UC2 replies only after its 500 ms motor run, so the poll window must
+// Cycle counts below were tuned when the PCB clock ran ~2.5x slow (40 MHz
+// crystal init on a 16 MHz crystal); scaled x2.5 to keep the same real timing.
+#define MOTOR_SPI_REPLY_DELAY   200000u
+// UC2 replies only after its motor run, so the poll window must
 // exceed that (each try is ~MOTOR_SPI_REPLY_DELAY cycles plus a transfer).
-#define MOTOR_SPI_QUERY_TRIES      400u
+#define MOTOR_SPI_QUERY_TRIES      600u   // ~1.5 s window
+// Dispense run time. The old "300" ran ~750 ms real time at the slow clock.
+#define MOTOR_SPI_RUN_MS           750u
 #define MOTOR_SPI_QUERY           0x5Au
 #define MOTOR_SPI_REPLY_ERROR     0xFFu
 
@@ -49,7 +53,7 @@ static void MotorSPI_PowerInit(void){
 #define MOTOR_SCK_PIN   (1u << 12)
 #define MOTOR_MOSI_PIN  (1u << 10)
 #define MOTOR_MISO_PIN  (1u << 14)
-#define MOTOR_SPI_HALF_BIT_DELAY 40u
+#define MOTOR_SPI_HALF_BIT_DELAY 100u
 
 void MotorSPI_ControllerInit(void){
   IOMUX->SECCFG.PINCM[PA2INDEX]  = (uint32_t) 0x00000081; // CS output
@@ -265,7 +269,7 @@ void MotorSPI_Process(void){
 
   if(MotorProtocol_DecodeSelect(packet, MOTOR_PROTOCOL_SIZE, &motorNumber)){
     // Motor_Select inhibits the old output before changing decoder address.
-    if(Motor_Select(motorNumber) && Motor_RunFor(motorNumber, 500)){
+    if(Motor_Select(motorNumber) && Motor_RunFor(motorNumber, MOTOR_SPI_RUN_MS)){
       MotorSPI_RunCount++;
       reply = motorNumber;
     }else{

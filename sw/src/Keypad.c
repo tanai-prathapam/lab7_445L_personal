@@ -4,7 +4,7 @@
 #include "../inc/Clock.h"
 
 #define MAX_QUEUE_SIZE 8
-#define SETTLE_DELAY 200 // init of 100 (2 glitches) -> 150 (0 glitches) -> 250 (0 glitches)
+#define SETTLE_DELAY 500 // x2.5 after the 16 MHz clock fix (was tuned at the slow clock); init of 100 (2 glitches) -> 150 (0 glitches) -> 250 (0 glitches)
 
 #define NUM_ROWS 4
 #define NUM_COLS 4

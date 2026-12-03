@@ -339,8 +339,10 @@ void Clock_Init_HFXT_16_80MHz(int enablePA14){
 // SYSPLLREF is divided by 2, PDIV=1
   SYSCTL->SOCLOCK.SYSPLLCFG1 = (SYSCTL->SOCLOCK.SYSPLLCFG1&(~0x03)) |0x01;
 // populate SYSPLLPARAM0/1 tuning registers from flash, based on input freq
-  SYSCTL->SOCLOCK.SYSPLLPARAM0 = *(volatile uint32_t *) (0x41C4002C);
-  SYSCTL->SOCLOCK.SYSPLLPARAM1 = *(volatile uint32_t *) (0x41C4002C +  0x4);
+  // 16 MHz crystal / PDIV 2 = 8 MHz PLL input -> [8,16) MHz table at 0x41C40024
+  // (0x41C4002C is the [16,32) MHz table, which matches the 40 MHz crystal / 2)
+  SYSCTL->SOCLOCK.SYSPLLPARAM0 = *(volatile uint32_t *) (0x41C40024);
+  SYSCTL->SOCLOCK.SYSPLLPARAM1 = *(volatile uint32_t *) (0x41C40024 +  0x4);
 // set feedback divider QDIV=19 (multiplies by 10 to give output frequency)
   SYSCTL->SOCLOCK.SYSPLLCFG1 = (SYSCTL->SOCLOCK.SYSPLLCFG1& (~0x7F00)) | (19<<8);// 0x0900;
 

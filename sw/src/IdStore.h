@@ -5,15 +5,15 @@
 // TODO: replace the backing store with the SD card (SlaveSdFiles) later;
 // keep these function signatures so UC1 does not change.
 
-#define ALEENA   "600861 9008057966"
-#define JONATHAN "600861 9008014108"
-//#define EGAN     "600861 9008118271"
-#define TANAI    "600861 9008019065"
+#define ALEENA   "6008619008057966"
+#define JONATHAN "6008619008014108"
+#define EGAN     "6008619008118271"
+#define TANAI    "6008619008019065"
 
 #define IDSTORE_MAX_IDS 200u
 #define IDSTORE_MAX_LEN 64u   // matches BARCODE_MAX_LENGTH
 
-#define IDSTORE_ID_LENGTH 17u   // "dddddd dddddddddd"
+#define IDSTORE_ID_LENGTH 16u   // "dddddddddddddddd"
 
 int IsValidIDFormat(const char *barcode); // 1 = 6 digits, space, 10 digits
 int IsAdminID(const char *barcode);       // 1 = admin card

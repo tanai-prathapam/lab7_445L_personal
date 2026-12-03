@@ -32,7 +32,19 @@ static volatile uint8_t rxOverflow;
 static char assembly[BARCODE_MAX_LENGTH + 1];
 static uint32_t assemblyLength;
 static uint8_t discardFrame;
+static uint8_t frameActive;         // bytes (or errors) seen in this frame
 static bool initialized;
+
+// Framing. The scanner may send NO terminator (17 bytes, then silence), so a
+// scan also ends when the line has been idle for BARCODE_GAP_MS. A 17-char
+// scan takes ~1.5 ms at 115200 baud, and two scans are always far apart.
+// The UART ISR inserts RX_FRAME_START before the first byte after a gap,
+// which also resynchronizes after noise or a lost byte.
+#define RX_FRAME_START 0x200
+#define BARCODE_GAP_MS 20u
+static volatile uint32_t barcodeTicks;   // ms, from BarcodeReader_Tick1ms()
+static volatile uint32_t lastByteTick;
+static volatile uint8_t  anyByteYet;
 
 static uint32_t Lock(void){
     uint32_t saved = __get_PRIMASK();
@@ -86,6 +98,8 @@ static bool UART1_InitForBarcode(uint32_t uartClockHz, uint32_t baud){
     rxOverflow = 0;
     assemblyLength = 0;
     discardFrame = 0;
+    frameActive = 0;
+    anyByteYet = 0;
     initialized = true;
 
     UART1->CPU_INT.IMASK = UART_CPU_INT_IMASK_RXINT_SET | UART_CPU_INT_IMASK_RTOUT_SET | ERROR_INTERRUPTS;
@@ -124,12 +138,37 @@ void UART1_IRQHandler(void){
         BarcodeByteCount++;              // Count received characters.
         BarcodeLastByte = word & 0xFF;  // Record latest character.
 
+        if(!anyByteYet || (barcodeTicks - lastByteTick) >= BARCODE_GAP_MS){
+            RxPut(RX_FRAME_START);
+        }
+        lastByteTick = barcodeTicks;
+        anyByteYet = 1;
+
         if((word & RX_ERRORS) != 0){
             RxPut(RX_ERROR_MARKER);
         }else{
             RxPut((uint16_t)(word & 0xFF));
         }
     }
+}
+
+void BarcodeReader_Tick1ms(void){
+    barcodeTicks++;
+}
+
+// Close the frame being assembled and report it.
+static BarcodeResult FinishFrame(char *dst, size_t capacity){
+    uint32_t i;
+    uint32_t length = assemblyLength;
+    uint8_t bad = discardFrame;
+    assemblyLength = 0;
+    discardFrame = 0;
+    frameActive = 0;
+    if(bad) return BARCODE_INVALID;
+    if(capacity <= length) return BARCODE_BUFFER_SMALL;
+    for(i = 0; i < length; ++i) dst[i] = assembly[i];
+    dst[length] = '\0';
+    return BARCODE_READY;
 }
 
 BarcodeResult BarcodeReader_Read(char *dst, size_t capacity){
@@ -140,35 +179,45 @@ BarcodeResult BarcodeReader_Read(char *dst, size_t capacity){
         uint16_t c;
         uint32_t saved = Lock();
         if(rxOverflow){
-            // A lost byte could create a false shorter ID. Flush queued data,
-            // then reject input until the next CR/LF restores framing
+            // A lost byte could create a false shorter ID. Flush queued data
+            // and drop the partial frame; the next gap restores framing.
             rxOverflow = 0;
             rxTail = rxHead;
             assemblyLength = 0;
-            discardFrame = 1;
+            discardFrame = 0;
+            frameActive = 0;
             Unlock(saved);
             return BARCODE_RX_OVERFLOW;
         }
         Unlock(saved);
-        if(!RxGet(&c)) return BARCODE_NONE;
-        if(c == RX_ERROR_MARKER){ discardFrame = 1; continue; }
-
-        if(c == '\r'){
-            uint32_t i;
-            if(discardFrame){
-                discardFrame = 0; assemblyLength = 0;
-                return BARCODE_INVALID;
+        if(!RxGet(&c)){
+            // Queue empty: an unterminated scan ends once the line goes idle.
+            if(frameActive){
+                bool idle;
+                saved = Lock();
+                idle = (barcodeTicks - lastByteTick) >= BARCODE_GAP_MS;
+                Unlock(saved);
+                if(idle) return FinishFrame(dst, capacity);
             }
-            if(assemblyLength == 0) continue; // Empty lines and CRLF's LF
-            if(capacity <= assemblyLength){
-                assemblyLength = 0;
-                return BARCODE_BUFFER_SMALL;
-            }
-            for(i = 0; i < assemblyLength; ++i) dst[i] = assembly[i];
-            dst[assemblyLength] = '\0';
-            assemblyLength = 0;
-            return BARCODE_READY;
+            return BARCODE_NONE;
         }
+        if(c == RX_FRAME_START){
+            // New burst after an idle gap. If the previous burst was never
+            // closed (Read not called in time), report it first.
+            if(frameActive){
+                BarcodeResult r = FinishFrame(dst, capacity);
+                frameActive = 0;
+                return r;   // marker consumed; the new frame starts empty
+            }
+            continue;
+        }
+        if(c == RX_ERROR_MARKER){ discardFrame = 1; frameActive = 1; continue; }
+
+        if(c == '\r' || c == '\n'){   // optional CR, LF or CRLF terminator
+            if(!frameActive) continue; // CRLF's LF or empty line
+            return FinishFrame(dst, capacity);
+        }
+        frameActive = 1;
         if(discardFrame) continue;
         if(c < 0x20 || c > 0x7E || assemblyLength == BARCODE_MAX_LENGTH){
             discardFrame = 1; // Invalid/control byte or overlong scan
