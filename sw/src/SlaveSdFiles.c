@@ -63,17 +63,3 @@ FRESULT SlaveSd_Append(const char *filename, const void *data, UINT length,
                        UINT *bytesWritten) {
     return WriteFile(filename, data, length, bytesWritten, FA_OPEN_APPEND);
 }
-
-int IsFirstTimeID(char ID) {
-    //TODO Jonathan, check if ID is already in the SD card
-    return 0;
-}
-
-int StoreID(char barcode) {
-    //TODO Jonathan, store ID successfully to SD card
-    return 1;
-}
-
-int IsAdminID(char barcode) {
-    return (barcode == ALEENA || barcode == JONATHAN || barcode == EGAN || barcode == TANAI);
-}

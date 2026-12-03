@@ -9,7 +9,9 @@
 
 #define MOTOR_SPI_TIMEOUT       800000u
 #define MOTOR_SPI_REPLY_DELAY    80000u
-#define MOTOR_SPI_QUERY_TRIES       50u
+// UC2 replies only after its 500 ms motor run, so the poll window must
+// exceed that (each try is ~MOTOR_SPI_REPLY_DELAY cycles plus a transfer).
+#define MOTOR_SPI_QUERY_TRIES      400u
 #define MOTOR_SPI_QUERY           0x5Au
 #define MOTOR_SPI_REPLY_ERROR     0xFFu
 
@@ -112,6 +114,10 @@ static int MotorSPI_SendSelect(const uint8_t *packet, uint8_t motorNumber){
   return reply == motorNumber;
 }
 
+void MotorSPI_ResetSelection(void){
+  selectedRow = 0xFFu;
+}
+
 MotorSPI_Result MotorSPI_HandleKey(char key, uint8_t *motorNumber){
   uint8_t packet[MOTOR_PROTOCOL_SIZE];
   uint8_t row;
@@ -126,6 +132,7 @@ MotorSPI_Result MotorSPI_HandleKey(char key, uint8_t *motorNumber){
   if(!MotorProtocol_EncodeSelect(*motorNumber, packet)){
     return MOTOR_SPI_INVALID_KEY;
   }
+  selectedRow = 0xFFu;   // a selection is consumed whether or not UC2 confirms
   if(!MotorSPI_SendSelect(packet, *motorNumber)) return MOTOR_SPI_TARGET_ERROR;
   return MOTOR_SPI_SENT;
 }
@@ -234,6 +241,10 @@ static void MotorSPI_QueueReply(uint8_t reply){
   }else{
     MotorSPI_BadPacketCount++;
   }
+}
+
+int MotorSPI_CommandPending(void){
+  return commandReady != 0u;
 }
 
 void MotorSPI_Process(void){
