@@ -886,16 +886,17 @@ int main(void) {
 
 
 #elif DEBUG_MODE == 7
+#include "SlaveMusic.h"
+
 //------------------------------------------------------------------------------------------------------------
 //---------------------------------------------------MAIN---UC2---MACHINE-------------------------------------
 //------------------------------------------------------------------------------------------------------------
-// UC2: SPI target + motor driver. UC1 sends a select packet; UC2 runs the
-// motor (blocking ~500 ms inside MotorSPI_Process) and then queues the reply
-// that UC1 is polling for.
-// ST7735_InitR() arms Timer G0. UC2 does not use the timer task, but it must
-// acknowledge the interrupt.
+// SPI1_Init arms TIMG0. Use its 1 ms tick for the result screen.
+static volatile uint32_t Uc2Ms;
 void TIMG0_IRQHandler(void){
-  (void)TIMG0->CPU_INT.IIDX;
+  if(TIMG0->CPU_INT.IIDX == 1u){
+    ++Uc2Ms;
+  }
 }
 
 typedef enum {
@@ -908,30 +909,36 @@ typedef enum {
 #define UC2_RESULT_MS 1500u
 
 static UC2_State uc2State = UC2_IDLE;
+static uint32_t uc2StateEnteredMs;
+volatile FRESULT Uc2AudioMountResult = FR_NOT_READY;
+volatile FRESULT Uc2AudioStartResult = FR_NOT_READY;
 
 static void UC2_ChangeState(UC2_State next){
+  const char *cue = NULL;
   uc2State = next;
+  if(Uc2AudioMountResult == FR_OK){
+    Uc2AudioStartResult = SlaveMusic_Stop();
+  }
+
   ST7735_FillScreen(ST7735_BLACK);
   ST7735_SetCursor(0,0);
   switch(next){
     case UC2_IDLE:
-      // TODO Audio: idle music
+      cue = "IDLE.RAW";
       ST7735_OutString("UC2 ready");
       break;
     case UC2_DISPENSE:
-      // TODO Audio: dispensing sound
+      // The supplied 3840-byte cue fits in the audio buffer before the motor runs.
+      cue = "DISPENSE.RAW";
       ST7735_OutString("Dispensing...");
       break;
     case UC2_DONE:
-      // TODO Audio: success jingle
+      cue = "SUCCESS.RAW";
       ST7735_OutString("Dispensed motor ");
       ST7735_OutUDec(Motor_Selected());
-      // Which decoder output / connector was driven (motor 2 -> M11, 7 -> M10)
-      ST7735_SetCursor(0,1); ST7735_OutString("on connector M");
-      ST7735_OutUDec(Motor_HardwareOutput(Motor_Selected()));
       break;
     case UC2_FAULT:
-      // TODO Audio: error buzz
+      cue = "FAULT.RAW";
       ST7735_OutString("Dispense fault");
       break;
     default:
@@ -941,6 +948,11 @@ static void UC2_ChangeState(UC2_State next){
   ST7735_SetCursor(0,3); ST7735_OutString("RX:  ");  ST7735_OutUDec(MotorSPI_RxCount);
   ST7735_SetCursor(0,4); ST7735_OutString("RUN: ");  ST7735_OutUDec(MotorSPI_RunCount);
   ST7735_SetCursor(0,5); ST7735_OutString("BAD: ");  ST7735_OutUDec(MotorSPI_BadPacketCount);
+
+  if(cue != NULL && Uc2AudioStartResult == FR_OK){
+    Uc2AudioStartResult = SlaveMusic_Start(cue, Clock_Freq());
+  }
+  uc2StateEnteredMs = Uc2Ms;
 }
 
 int main(void){
@@ -958,16 +970,21 @@ int main(void){
   ST7735_InitR(INITR_BLACKTAB);
   MotorSPI_TargetInit();
   __enable_irq();
+  Uc2AudioMountResult = SlaveSd_Mount();
 
   UC2_ChangeState(UC2_IDLE);
 
   while(1){
+    SlaveMusic_Service();
     switch(uc2State){
       case UC2_IDLE:
         // Do not redraw here: UC1 only gets its reply after Process runs, and
         // LCD drawing in this loop would add latency.
         if(MotorSPI_CommandPending()){
           UC2_ChangeState(UC2_DISPENSE);
+        }else if(Uc2AudioStartResult == FR_OK && SlaveMusic_Finished &&
+                 SlaveMusic_Result == FR_OK){
+          Uc2AudioStartResult = SlaveMusic_Start("IDLE.RAW", Clock_Freq());
         }
         break;
 
@@ -983,16 +1000,12 @@ int main(void){
 
       case UC2_DONE:
       case UC2_FAULT:
-        // Keep the result on screen, but stay responsive: a new command
-        // arriving early is handled immediately.
-        {
-          uint32_t i;
-          for(i = 0u; i < UC2_RESULT_MS && !MotorSPI_CommandPending(); i++){
-            Clock_Delay1ms(1);
-          }
+        // Service music and continue watching for the next motor command.
+        if(MotorSPI_CommandPending()){
+          UC2_ChangeState(UC2_DISPENSE);
+        }else if((Uc2Ms - uc2StateEnteredMs) >= UC2_RESULT_MS){
+          UC2_ChangeState(UC2_IDLE);
         }
-        if(MotorSPI_CommandPending()) UC2_ChangeState(UC2_DISPENSE);
-        else                          UC2_ChangeState(UC2_IDLE);
         break;
 
       default:
@@ -1002,3 +1015,4 @@ int main(void){
   }
 }
 #endif
+

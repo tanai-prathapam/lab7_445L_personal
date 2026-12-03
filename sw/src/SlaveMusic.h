@@ -8,6 +8,9 @@
 FRESULT SlaveMusic_Start(const char *filename, uint32_t cpuHz);
 void SlaveMusic_Service(void);
 
+// Stop the current cue and close its file before starting a new one.
+FRESULT SlaveMusic_Stop(void);
+
 extern volatile FRESULT SlaveMusic_Result;
 extern volatile uint32_t SlaveMusic_SamplesPlayed;
 extern volatile uint32_t SlaveMusic_Underruns;

@@ -17,6 +17,7 @@ enum {
 
 static FIL MusicFile;
 static bool MusicFileOpen;
+static volatile bool PlaybackRunning;
 static uint8_t AudioBuffer[AUDIO_BUFFER_BYTES];
 static volatile uint32_t AudioRead;
 static volatile uint32_t AudioWrite;
@@ -67,7 +68,7 @@ static void InitPwm(uint32_t period) {
                                 GPTIMER_CTRCTL_EN_ENABLED;
 }
 
-void SlaveMusic_Service(void) {
+static void RefillMusic(bool prefill) {
     if (!MusicFileOpen) {
         return;
     }
@@ -75,7 +76,7 @@ void SlaveMusic_Service(void) {
     uint32_t available = (AudioRead - write - 1u) & AUDIO_BUFFER_MASK;
     uint32_t contiguous = AUDIO_BUFFER_BYTES - write;
     uint32_t request = available < contiguous ? available : contiguous;
-    if (request < AUDIO_READ_BYTES && request < contiguous) {
+    if (!prefill && request < AUDIO_READ_BYTES && request < contiguous) {
         return;  // Prefer large reads and handle the tail at the ring wrap.
     }
     if (request == 0) {
@@ -91,12 +92,36 @@ void SlaveMusic_Service(void) {
         __DMB();  // Publish bytes to SysTick after the buffer is filled.
         AudioWrite = (write + got) & AUDIO_BUFFER_MASK;
     }
-    if (result != FR_OK || got < request) {
+    if (result != FR_OK || f_tell(&MusicFile) == f_size(&MusicFile)) {
         FRESULT closeResult = f_close(&MusicFile);
         SlaveMusic_Result = result != FR_OK ? result : closeResult;
         MusicFileOpen = false;
         AudioAtEof = true;
     }
+}
+
+void SlaveMusic_Service(void) {
+    RefillMusic(false);
+}
+
+FRESULT SlaveMusic_Stop(void) {
+    uint32_t saved = __get_PRIMASK();
+    __disable_irq();
+    if (PlaybackRunning) {
+        SysTick->CTRL = 0;
+        SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk;
+        SilenceSpeaker();
+        TIMA1->COUNTERREGS.CTRCTL = 0;
+        PlaybackRunning = false;
+    }
+    SlaveMusic_Finished = 0;
+    __set_PRIMASK(saved);
+
+    if (!MusicFileOpen) {
+        return FR_OK;
+    }
+    MusicFileOpen = false;
+    return f_close(&MusicFile);
 }
 
 FRESULT SlaveMusic_Start(const char *filename, uint32_t cpuHz) {
@@ -120,7 +145,7 @@ FRESULT SlaveMusic_Start(const char *filename, uint32_t cpuHz) {
     }
     MusicFileOpen = true;
     for (unsigned i = 0; i < AUDIO_BUFFER_BYTES / AUDIO_READ_BYTES; ++i) {
-        SlaveMusic_Service();
+        RefillMusic(true);
     }
     if (SlaveMusic_Result != FR_OK) {
         return SlaveMusic_Result;
@@ -133,17 +158,20 @@ FRESULT SlaveMusic_Start(const char *filename, uint32_t cpuHz) {
     InitPwm(carrierPeriod);
     SysTick->LOAD = cycles - 1u;
     SysTick->VAL = 0;
+    PlaybackRunning = true;
     SysTick->CTRL = 7u;  // CPU clock, interrupt, enable.
     return FR_OK;
 }
 
 void SysTick_Handler(void) {
+    if (!PlaybackRunning) return;
     uint32_t read = AudioRead;
     if (read == AudioWrite) {
         if (PwmConnected) SilenceSpeaker();
         if (AudioAtEof) {
             SysTick->CTRL = 0;
             TIMA1->COUNTERREGS.CTRCTL = 0;
+            PlaybackRunning = false;
             SlaveMusic_Finished = 1;
         } else {
             ++SlaveMusic_Underruns;
