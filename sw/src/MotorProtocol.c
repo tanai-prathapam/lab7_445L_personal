@@ -21,6 +21,7 @@ int MotorProtocol_NumberFromSelection(uint8_t row, char key,
   if((key < '1') || (key > '9')) return 0;
   keyRow = (uint8_t)((key - '1') / 3);
   if(keyRow != row) return 0;
+
   *motorNumber = (uint8_t)(key - '0');
   return 1;
 }

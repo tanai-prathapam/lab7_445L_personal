@@ -242,7 +242,8 @@ int main(void) {
       }else if(sendResult == MOTOR_SPI_INVALID_KEY){
         ST7735_OutString("Select row/column");
       }else{
-        ST7735_OutString("SPI target error");
+        ST7735_OutString("SPI err, rx=");
+        ST7735_OutUHex2(MotorSPI_LastReply, ST7735_YELLOW);
       }
     }
   }

@@ -9,6 +9,7 @@
 
 #define MOTOR_SPI_TIMEOUT       800000u
 #define MOTOR_SPI_REPLY_DELAY    80000u
+#define MOTOR_SPI_QUERY_TRIES       50u
 #define MOTOR_SPI_QUERY           0x5Au
 #define MOTOR_SPI_REPLY_ERROR     0xFFu
 
@@ -23,6 +24,7 @@ volatile uint32_t MotorSPI_BadPacketCount;
 volatile uint32_t MotorSPI_RunCount;
 volatile uint32_t MotorSPI_ByteCount;
 volatile uint8_t MotorSPI_LastRxByte;
+volatile uint8_t MotorSPI_LastReply; // UC1: last reply byte seen from UC2
 
 static const DL_SPI_ClockConfig motorSPIClockConfig = {
   .clockSel = DL_SPI_CLOCK_BUSCLK,
@@ -92,14 +94,21 @@ static int MotorSPI_Transfer(const uint8_t *tx, uint8_t *rx,
 static int MotorSPI_SendSelect(const uint8_t *packet, uint8_t motorNumber){
   uint8_t ignored[MOTOR_PROTOCOL_SIZE];
   uint8_t query = MOTOR_SPI_QUERY;
-  uint8_t reply;
+  uint8_t reply = 0u;
+  uint32_t attempt;
 
   if(!MotorSPI_Transfer(packet, ignored, MOTOR_PROTOCOL_SIZE)) return 0;
 
-  // Give UC2 time to validate the command, drive the motor GPIOs, and queue
-  // its result. The query then clocks that result back to UC1.
-  Clock_Delay(MOTOR_SPI_REPLY_DELAY);
-  if(!MotorSPI_Transfer(&query, &reply, 1u)) return 0;
+  // UC2 only answers from its main loop, which also redraws its LCD, so the
+  // latency is not bounded by a fixed delay. Poll: an unanswered query reads
+  // back 0x00 (empty TX FIFO / idle line); UC2's real reply is the motor
+  // number, or 0xFF on error.
+  for(attempt = 0u; attempt < MOTOR_SPI_QUERY_TRIES; attempt++){
+    Clock_Delay(MOTOR_SPI_REPLY_DELAY);
+    if(!MotorSPI_Transfer(&query, &reply, 1u)) return 0;
+    if(reply != 0u) break;
+  }
+  MotorSPI_LastReply = reply;
   return reply == motorNumber;
 }
 
@@ -245,7 +254,7 @@ void MotorSPI_Process(void){
 
   if(MotorProtocol_DecodeSelect(packet, MOTOR_PROTOCOL_SIZE, &motorNumber)){
     // Motor_Select inhibits the old output before changing decoder address.
-    if(Motor_Select(motorNumber) && Motor_Start()){
+    if(Motor_Select(motorNumber) && Motor_RunFor(motorNumber, 1000)){
       MotorSPI_RunCount++;
       reply = motorNumber;
     }else{

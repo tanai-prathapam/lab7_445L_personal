@@ -27,6 +27,12 @@
 uint8_t selectedMotor;
 uint8_t motorRunning;
 
+// Software motor number (1..9) -> MC14514 address (hardware motor output).
+// Index 0 is unused. Software motor 7 drives hardware motor 10.
+static const uint8_t Motor_HardwareAddress[MOTOR_LAST + 1u] = {
+    0, 1, 2, 3, 4, 5, 6, 10, 8, 9
+};
+
 static uint32_t Motor_AddressPins(uint8_t address){
     uint32_t pins = 0;
     if(address & 0x01u) pins |= MOTOR_D1_PIN;
@@ -70,7 +76,7 @@ int Motor_Select(uint8_t motorNumber){
     // Never change the decoder address while a motor output is enabled.
     Motor_Stop();
     GPIOA->DOUTCLR31_0 = MOTOR_ADDRESS_PINS;
-    GPIOA->DOUTSET31_0 = Motor_AddressPins((uint8_t)(motorNumber));
+    GPIOA->DOUTSET31_0 = Motor_AddressPins(Motor_HardwareAddress[motorNumber]);
     selectedMotor = motorNumber;
     return 1;
 }
