@@ -460,15 +460,98 @@ static void ShowScanDebug(BarcodeResult lastResult){
 }
 #endif
 
+// PA15 drives the master speaker's active-high MOSFET gate.
+#define UC1_SPEAKER_PIN (1 << 15)
+#define UC1_SPEAKER_TICK_HZ 4000
+#define UC1_SPEAKER_QUEUE_SIZE 16
+#define UC1_SPEAKER_GAP_TICKS 48  // 12 ms between queued tones
+
+typedef enum {
+  UC1_BEEP_KEY,
+  UC1_BEEP_SCAN
+} Uc1Beep;
+
+static Uc1Beep speakerQueue[UC1_SPEAKER_QUEUE_SIZE];
+static volatile uint32_t speakerHead;
+static volatile uint32_t speakerTail;
+static uint32_t speakerTicks;
+static uint32_t speakerHalfPeriod;
+static uint32_t speakerGap;
+static bool speakerHigh;
+
+static void Uc1Speaker_Init(void){
+  GPIOA->DOUTCLR31_0 = UC1_SPEAKER_PIN;
+  IOMUX->SECCFG.PINCM[IOMUX_PINCM37] = 0x00000081u;  // PA15 GPIO
+  GPIOA->DOESET31_0 = UC1_SPEAKER_PIN;
+
+  // Run above TIMG0's priority so requests cannot interrupt the handler.
+  SysTick_InitArm(Clock_Freq() / UC1_SPEAKER_TICK_HZ, 1);
+  SysTick->CTRL = 0;  // The first queued request starts the timer.
+}
+
+static void Uc1Speaker_Request(Uc1Beep beep){
+  uint32_t saved = __get_PRIMASK();
+  __disable_irq();
+  uint32_t head = speakerHead;
+  uint32_t next = (head + 1u) % UC1_SPEAKER_QUEUE_SIZE;
+  if(next != speakerTail){
+    speakerQueue[head] = beep;
+    speakerHead = next;
+    if((SysTick->CTRL & 1u) == 0u){
+      SysTick->VAL = 0;
+      SysTick->CTRL = 7u;  // Core clock, interrupt, enable.
+    }
+  }
+  __set_PRIMASK(saved);
+}
+
+void SysTick_Handler(void){
+  if(speakerTicks == 0){
+    if(speakerGap != 0){
+      --speakerGap;
+      return;
+    }
+    uint32_t tail = speakerTail;
+    if(tail == speakerHead){
+      SysTick->CTRL = 0;
+      return;
+    }
+
+    Uc1Beep beep = speakerQueue[tail];
+    speakerTail = (tail + 1u) % UC1_SPEAKER_QUEUE_SIZE;
+    if(beep == UC1_BEEP_SCAN){
+      speakerTicks = 360u;     // 90 ms
+      speakerHalfPeriod = 1u;  // 2 kHz
+    }else{
+      speakerTicks = 120u;     // 30 ms
+      speakerHalfPeriod = 2u;  // 1 kHz
+    }
+  }
+
+  if((speakerTicks % speakerHalfPeriod) == 0){
+    speakerHigh = !speakerHigh;
+    if(speakerHigh){
+      GPIOA->DOUTSET31_0 = UC1_SPEAKER_PIN;
+    }else{
+      GPIOA->DOUTCLR31_0 = UC1_SPEAKER_PIN;
+    }
+  }
+  if(--speakerTicks == 0){
+    GPIOA->DOUTCLR31_0 = UC1_SPEAKER_PIN;
+    speakerHigh = false;
+    speakerGap = UC1_SPEAKER_GAP_TICKS;
+  }
+}
+
 void TIMG0_IRQHandler(void){// runs every 1ms
   if((TIMG0->CPU_INT.IIDX) == 1){ // this will acknowledge
-    static uint16_t counter = 0;
+    static uint8_t keypadMs = 0;
     Uc1Ms++;
     BarcodeReader_Tick1ms();   // idle-gap framing for unterminated scans
-    counter = (counter + 1) % 1000;
-    if(counter % 100 == 0) {
-        MatrixKeypad_Task();
-      }
+    if(++keypadMs == 10u){
+      keypadMs = 0;
+      if(MatrixKeypad_Task() != 0) Uc1Speaker_Request(UC1_BEEP_KEY);
+    }
   }
 }
 
@@ -580,6 +663,7 @@ int main(void) {
   Keypad_Init();
   MotorSPI_ControllerInit();
   Esp_Disable();
+  Uc1Speaker_Init();
   TimerG0_IntArm(1000, 40, 2);
   __enable_irq();
   if(!scannerOk){
@@ -618,7 +702,6 @@ int main(void) {
         }
 #else
         if(MatrixKeypad_Get(&key)){
-          // TODO Audio_PlayNotAllowed();  keys ignored until an ID is scanned
           ShowNote("Scan your ID first");
           noteMs = Uc1Ms; noteShown = 1;
         }
@@ -629,6 +712,7 @@ int main(void) {
         ShowScanDebug(lastScanResult);
 #endif
         if(result == BARCODE_READY){
+          Uc1Speaker_Request(UC1_BEEP_SCAN);
           ChangeState(UC1_CHECK_ID);
         }else if(result != BARCODE_NONE){
           // Bad scan (overflow/invalid/too long): stay in IDLE.

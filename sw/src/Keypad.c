@@ -208,7 +208,7 @@ char MatrixKeypad_Scan(int32_t *keysDownPt) {
     return (keysDown == 1) ? key : 0; // if more than one key is pressed, ignore, else return key pressed
 }
 
-void MatrixKeypad_Task(void) {
+char MatrixKeypad_Task(void) {
     static char lastSample = 0;
     static char stableKey = 0;
     int32_t keysDown;
@@ -225,11 +225,13 @@ void MatrixKeypad_Task(void) {
         if(key != stableKey) {
             stableKey = key;
             if(key != 0) {
-                Fifo_Put(key); // enqueue on the 0 -> key transition only
+                Fifo_Put(key); // Preserve the foreground key queue.
+                return key;   // Each new debounced press is reported once.
             }
         }
     }
     lastSample = key;
+    return 0;
 }
 
 char MatrixKeypad_KeyAt(int32_t row, int32_t col) {

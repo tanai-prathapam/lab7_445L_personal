@@ -20,7 +20,7 @@ int MatrixKeypad_Get(char *datapt);
 char MatrixKeypad_Peek();
 int MatrixKeypad_AdvanceFIFO();
 void MatrixKeypad_Flush(void);
-void MatrixKeypad_Task(void); // called from ISR
+char MatrixKeypad_Task(void); // ISR: new debounced key, or 0
 char MatrixKeypad_KeyAt(int32_t row, int32_t col);
 
 
