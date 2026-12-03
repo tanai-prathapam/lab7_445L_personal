@@ -80,6 +80,10 @@ int main(void){
   }
 }
 #elif DEBUG_MODE == 1
+extern volatile uint32_t SlaveSdDiskResult;
+extern volatile uint8_t SlaveSdLastCommand;
+extern volatile uint8_t SlaveSdLastR1;
+extern volatile uint32_t SlaveSdOcr;
 int main(void){ 
   // Slave MSPM0
   __disable_irq(); 
@@ -89,6 +93,7 @@ int main(void){
   // struct time ; tone
 
   LaunchPad_Init();
+  Motor_Init();
   Clock_Init_HFXT_16_80MHz(0);  // PCB has a 16 MHz crystal (the 40 MHz init is for the LaunchPad)
   // TIMG0->COUNTERREGS.CTRCTL &= ~0x01; // disarm G0 if not using SDC
   ST7735_InitR(INITR_BLACKTAB); //INITR_REDTAB for AdaFruit, INITR_BLACKTAB for SPI HiLetgo ST7735R

@@ -20,16 +20,19 @@ enum {
     SD_OCR_FAILED = 4,
     SD_READ_FAILED = 5,
     SD_WRITE_FAILED = 6,
+    SD_BLOCK_SIZE_FAILED = 7,
     SD_SPI_TIMEOUT = 8
 };
 
 volatile uint32_t SlaveSdDiskResult;
+volatile uint32_t SlaveSdOcr;
 volatile uint8_t SlaveSdLastCommand;
 volatile uint8_t SlaveSdLastR1;
 volatile uint8_t SlaveSdDataToken;
 
 static bool SpiTimedOut;
 static bool CardReady;
+static bool CardBlockAddressed;
 enum { SD_SECTOR_SIZE = 512 };
 
 static uint8_t Transfer(uint8_t byte) {
@@ -124,12 +127,20 @@ static uint32_t InitCard(void) {
     if (Command(58, 0, 0x01) != 0) {
         return SD_OCR_FAILED;
     }
-    uint8_t ocrHigh = Transfer(0xFF);
-    for (unsigned i = 0; i < 3; ++i) {
-        Transfer(0xFF);
+    uint32_t ocr = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        ocr = (ocr << 8) | Transfer(0xFF);
     }
-    // Require a ready, block-addressed SDHC/SDXC card.
-    return (ocrHigh & 0xC0u) == 0xC0u ? SD_OK : SD_OCR_FAILED;
+    SlaveSdOcr = ocr;
+    if ((ocr & 0x80000000u) == 0) {
+        return SD_OCR_FAILED;
+    }
+
+    CardBlockAddressed = (ocr & 0x40000000u) != 0;
+    if (!CardBlockAddressed && Command(16, SD_SECTOR_SIZE, 0x01) != 0) {
+        return SD_BLOCK_SIZE_FAILED;
+    }
+    return SD_OK;
 }
 
 static uint8_t WaitForToken(uint32_t maxBytes) {
@@ -144,8 +155,13 @@ static uint8_t WaitForToken(uint32_t maxBytes) {
     return token;
 }
 
+// FatFs uses sector numbers. Standard-capacity cards use byte offsets.
+static uint32_t CardAddress(uint32_t lba) {
+    return CardBlockAddressed ? lba : lba * SD_SECTOR_SIZE;
+}
+
 static bool ReadBlock(uint32_t lba, BYTE *buffer) {
-    if (Command(17, lba, 0x01) != 0 || WaitForToken(400000) != 0xFE) {
+    if (Command(17, CardAddress(lba), 0x01) != 0 || WaitForToken(400000) != 0xFE) {
         return false;
     }
     for (unsigned i = 0; i < SD_SECTOR_SIZE; ++i) {
@@ -157,7 +173,7 @@ static bool ReadBlock(uint32_t lba, BYTE *buffer) {
 }
 
 static bool WriteBlock(uint32_t lba, const BYTE *buffer) {
-    if (Command(24, lba, 0x01) != 0) {
+    if (Command(24, CardAddress(lba), 0x01) != 0) {
         return false;
     }
     Transfer(0xFF);
@@ -200,6 +216,8 @@ DSTATUS disk_initialize(BYTE drive) {
     }
 
     SpiTimedOut = false;
+    CardBlockAddressed = false;
+    SlaveSdOcr = 0;
     SlaveSdLastCommand = 0xFF;
     SlaveSdLastR1 = 0xFF;
     SlaveSdDataToken = 0xFF;
@@ -239,6 +257,10 @@ DRESULT disk_read(BYTE drive, BYTE *buffer, LBA_t sector, UINT count) {
     if (!CardReady) {
         return RES_NOTRDY;
     }
+    // The range above ensures the last sector can be calculated first.
+    if (!CardBlockAddressed && sector + (count - 1u) > UINT32_MAX / SD_SECTOR_SIZE) {
+        return RES_PARERR;
+    }
     TFT_CS_HIGH();
     for (UINT i = 0; i < count; ++i) {
         if (!ReadBlock(sector + i, buffer)) {
@@ -256,6 +278,10 @@ DRESULT disk_write(BYTE drive, const BYTE *buffer, LBA_t sector, UINT count) {
     }
     if (!CardReady) {
         return RES_NOTRDY;
+    }
+    // The range above ensures the last sector can be calculated first.
+    if (!CardBlockAddressed && sector + (count - 1u) > UINT32_MAX / SD_SECTOR_SIZE) {
+        return RES_PARERR;
     }
     TFT_CS_HIGH();
     for (UINT i = 0; i < count; ++i) {
