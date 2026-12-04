@@ -969,6 +969,7 @@ int main(void){
   // UC2's LCD is on SPI1; motor communication is on SPI0.
   ST7735_InitR(INITR_BLACKTAB);
   MotorSPI_TargetInit();
+  Mister_Init();
   __enable_irq();
   Uc2AudioMountResult = SlaveSd_Mount();
 
@@ -992,7 +993,10 @@ int main(void){
         runBefore = MotorSPI_RunCount;
         MotorSPI_Process();   // runs motor, then queues reply (motor # or 0xFF)
         if(MotorSPI_RunCount != runBefore){
+          Mister_On();
           UC2_ChangeState(UC2_DONE);
+          Clock_Delay1ms(100);
+          Mister_Off();
         }else{
           UC2_ChangeState(UC2_FAULT);
         }
